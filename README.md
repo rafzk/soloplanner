@@ -31,7 +31,7 @@ Taken with the built-in example data.
 
 A password is optional: set it later in Settings › Password.
 
-## The eight tabs
+## The seven tabs
 
 ### Today
 The daily view, with big targets that also work on a phone.
@@ -77,14 +77,6 @@ Top tiles: Received this year, Outstanding, Overdue, Forecast for the next 3 mon
 
 The list covers the last 11 months and the next 9. Earlier months are collapsed under "Earlier months". Assumptions: you invoice at month end unless you enter the date you sent the invoice, and the due date is that date plus the client's payment terms. A month is "Overdue" once the due date has passed and the received amount is below the logged amount. Totals are per currency, with no conversion.
 
-### Rates
-Your own rate card for hourly engagements. Nothing is built in: set it in **Settings › Rate card** (it is saved in the data file) and this tab fills in. Until a base rate is entered, the tab shows a prompt with a link to Settings.
-
-- A table of full engagements: the base rate plus the amount each length tier adds per hour.
-- A table for part-time weeks: every 8 hours a week fewer than a full week adds the step you chose, with columns for each 8-hour step down from a full week.
-- A quick calculator: pick a tier and the hours per week to get the hourly rate and the weekly amount (hours in between are charged pro rata).
-- An optional note under the tables, for example "Rates exclude VAT".
-
 ### Reports
 Reports by week, month, quarter, half-year or year, for all clients or one.
 
@@ -116,7 +108,7 @@ Everything that is not a client.
 
 - **General:** working days per week (capacity, between 0.5 and 7), date and number format (UK, US, Portuguese for Portugal or Brazil, Spanish, French, German), and "Show weekends in Today and Timesheet" (the Timesheet has the same switch). Weeks always start on Monday.
 - **Invoice folder (Chrome / Edge):** the folder where attached invoices are copied, organised as `Year/Month/InvoiceNo_Client_YYYY-MM.pdf`, for example `2026/10/2026-INV001_Acme-Analytics_2026-10.pdf`. Year and month are the month the invoice covers. The invoice number is required (it is part of the file name) and should be exactly the number printed on the invoice. If the file already exists you are asked before replacing it. If you change the invoice number later, the file is **renamed automatically** (the old name is removed); if the new name is already taken, or the file was moved, the app tells you and leaves things as they are. Attaching a new file to the same invoice replaces the earlier copy. Renaming a client does not rename files that already exist. "Remove link" only removes the link, never the file. The folder is chosen per browser; the data file stores only the relative path, so a folder synced by OneDrive works on every device. The browser may ask you to allow access again from time to time.
-- **Rate card (optional):** currency, base hourly rate, hours per week in a full engagement (up to 80), the amount added per hour for every 8 hours a week fewer, an optional note, and any number of length tiers (a label and the amount each adds per hour; with no tiers only the base rate is shown). Removing a tier can be undone. Leave the base rate empty to keep the Rates tab empty.
+- **Rate calculator (optional):** works out your hourly rate for an engagement from its length and the hours you work a week. Nothing is built in: you enter your own figures, and they are saved in the data file. Pick the length tier and the hours per week and it shows the hourly rate, about how much that is a week, and how the rate is made up (base, length, fewer hours). Hours between the 8-hour steps are charged pro rata. To set it up, fill in the currency, the base hourly rate (for a full engagement), the hours per week in a full engagement (up to 80), the amount added per hour for every 8 hours a week fewer, an optional note and any number of length tiers (a label and the amount each adds per hour; with no tiers only the base rate is used). Removing a tier can be undone. With no base rate the calculator stays off.
 - **Data file:** switch file, export a copy, import.
 - **Password (optional):** set (at least 4 characters), change, lock now, remove. Once a password is set, a **Lock** button also appears in the header.
 - **Clear all data** (with confirmation and undo) is at the bottom.

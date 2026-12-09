@@ -337,7 +337,6 @@ details.past>summary{cursor:pointer;font-weight:600;font-size:18px;margin:28px 0
     <button class="tab" data-view="timesheet">Timesheet</button>
     <button class="tab" data-view="income">Income</button>
     <button class="tab" data-view="reports">Reports</button>
-    <button class="tab" data-view="rates">Rates</button>
     <button class="tab" data-view="assignments">Clients</button>
     <button class="tab" data-view="settings">Settings</button>
   </nav>
@@ -1476,50 +1475,41 @@ function RC(){ return state.settings.rates || (state.settings.rates=cleanRates()
 function rcConfigured(){ return RC().base>0; }
 /* With no tiers the base rate is the only row */
 function rcTiers(){ var t=RC().tiers; return t.length ? t : [{ label:'Standard', adj:0 }]; }
-function rcHours(){ var f=RC().full, out=[], h=f; while(h>0.001 && out.length<8){ out.push(h); h-=8; } return out; }
-function rateFor(tier,hours){ var rc=RC(); return rc.base+rcTiers()[tier].adj+Math.max(0,rc.full-hours)/8*rc.step; }
+var rcSel={ tier:0, hrs:'' }; /* what is typed in the calculator survives a redraw of Settings */
 function rateCalcHTML(){
-  var rc=RC(), t=+(($('#rc-tier')||{}).value||0), hrs=num(($('#rc-hrs')||{}).value||rc.full);
-  if(!rcTiers()[t]) t=0;
-  if(hrs<=0||hrs>rc.full) return '<span class="err">Enter weekly hours between 1 and '+r1(rc.full)+'.</span>';
-  var r=rateFor(t,hrs);
-  return '<strong>'+money(r,rc.currency)+' / hour</strong> <span class="help">· about '+money(r*hrs,rc.currency)+' a week at '+r1(hrs)+' h</span>';
+  var rc=RC(), tiers=rcTiers(), cur=rc.currency, t=Math.min(Math.max(0,rcSel.tier),tiers.length-1), hrs=rcSel.hrs===''?rc.full:num(rcSel.hrs);
+  if(!(hrs>0) || hrs>rc.full) return '<span class="err">Enter weekly hours between 1 and '+r1(rc.full)+'.</span>';
+  var adj=tiers[t].adj, part=Math.max(0,rc.full-hrs)/8*rc.step, r=rc.base+adj+part;
+  return '<strong>'+money(r,cur)+' / hour</strong> <span class="help">· about '+money(r*hrs,cur)+' a week at '+r1(hrs)+' h</span>'+
+    '<div class="help" style="margin-top:4px">'+money(rc.base,cur)+' base'+(adj?' + '+money(adj,cur)+' for the length':'')+(part?' + '+money(part,cur)+' for fewer hours':'')+'</div>';
 }
-function renderRates(){
-  var rc=RC(), cur=rc.currency, tiers=rcTiers(), hrsList=rcHours();
-  var h='<div class="bar"><h2>Rates</h2></div>';
-  if(!rcConfigured()) return h+'<section class="card empty"><h2>Set up your rate card</h2><p>Enter your base hourly rate, the length tiers and the step for part-time weeks. They are saved in your data file.</p><div class="ctl"><a class="btn primary" href="#settings">Open Settings</a></div></section>';
-  h+='<p class="hint">Hourly rates by engagement length and weekly hours. The base is a full engagement of '+r1(rc.full)+' hours a week. Change the figures in Settings.</p>';
-  h+='<section class="card"><h3 style="margin-bottom:10px">Full engagements ('+r1(rc.full)+' hours / week)</h3><div class="scrollx"><table class="inc"><thead><tr><th>Engagement length</th><th>Adjustment</th><th>Rate</th></tr></thead><tbody>'+
-    tiers.map(function(t,i){ return '<tr><td>'+esc(t.label||'Tier '+(i+1))+'</td><td class="num">'+(t.adj?'+ '+money(t.adj,cur)+' / hour':'Base rate')+'</td><td class="num"><strong>'+money(rateFor(i,rc.full),cur)+' / hour</strong></td></tr>'; }).join('')+'</tbody></table></div></section>';
-  if(rc.step>0 && hrsList.length>1){
-    h+='<section class="card" style="margin-top:16px"><h3 style="margin-bottom:4px">Part-time engagements</h3><p class="hint" style="margin-top:0">Add '+money(rc.step,cur)+' / hour for every 8 hours a week fewer than '+r1(rc.full)+'. Hourly rate in '+esc(cur)+':</p><div class="scrollx"><table class="inc"><thead><tr><th>Engagement length</th>'+
-      hrsList.map(function(x){ return '<th>'+r1(x)+' h / week</th>'; }).join('')+'</tr></thead><tbody>'+
-      tiers.map(function(t,i){ return '<tr><td>'+esc(t.label||'Tier '+(i+1))+'</td>'+hrsList.map(function(x){ return '<td class="num">'+money(rateFor(i,x),cur)+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div></section>';
-  }
-  h+='<section class="card" style="margin-top:16px"><h3 style="margin-bottom:10px">Quick calculator</h3><form class="f" id="rcform" novalidate onsubmit="return false">'+
-    '<label>Engagement length<select id="rc-tier">'+tiers.map(function(t,i){ return '<option value="'+i+'">'+esc(t.label||'Tier '+(i+1))+'</option>'; }).join('')+'</select></label>'+
-    '<label>Hours per week<input id="rc-hrs" inputmode="decimal" value="'+esc(r1(rc.full))+'"><span class="help">Hours between the steps are charged pro rata.</span></label>'+
-    '<div id="rc-out" aria-live="polite">'+rateCalcHTML()+'</div></form></section>';
-  if(rc.note) h+='<p class="foot">'+esc(rc.note)+'</p>';
-  return h;
-}
-document.addEventListener('input', function(e){ if(e.target && (e.target.id==='rc-tier'||e.target.id==='rc-hrs')){ var o=$('#rc-out'); if(o) o.innerHTML=rateCalcHTML(); } });
-/* Settings card for the rate card */
+document.addEventListener('input', function(e){
+  var id=e.target && e.target.id; if(id!=='rc-tier' && id!=='rc-hrs') return;
+  if(id==='rc-tier') rcSel.tier=+e.target.value||0; else rcSel.hrs=e.target.value;
+  var o=$('#rc-out'); if(o) o.innerHTML=rateCalcHTML();
+});
+/* Settings card: the rate calculator, and the figures it works from. Everything is saved in the data file; nothing is built in. */
 function rateCardHTML(){
-  var rc=RC();
+  var rc=RC(), tiers=rcTiers();
+  var calc = rcConfigured()
+    ? '<form class="f" id="rcform" novalidate onsubmit="return false">'+
+        '<label>Engagement length<select id="rc-tier">'+tiers.map(function(t,i){ return '<option value="'+i+'"'+(i===Math.min(rcSel.tier,tiers.length-1)?' selected':'')+'>'+esc(t.label||'Tier '+(i+1))+'</option>'; }).join('')+'</select></label>'+
+        '<label>Hours per week<input id="rc-hrs" inputmode="decimal" value="'+esc(rcSel.hrs===''?r1(rc.full):rcSel.hrs)+'"><span class="help">Up to '+r1(rc.full)+'. Hours between the steps are charged pro rata.</span></label>'+
+        '<div id="rc-out" aria-live="polite" style="grid-column:1/-1">'+rateCalcHTML()+'</div></form>'+(rc.note?'<p class="foot" style="margin:8px 0 0">'+esc(rc.note)+'</p>':'')
+    : '<p class="hint" style="margin:0">Enter a base hourly rate below to switch the calculator on.</p>';
   var rows=rc.tiers.map(function(t,i){
     return '<div class="rtrow" style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label style="flex:2 1 220px">Length tier '+(i+1)+'<input data-rtier="'+i+'|label" value="'+esc(t.label)+'" placeholder="e.g. Over 6 months"></label>'+
       '<label style="flex:1 1 120px">Added per hour<input data-rtier="'+i+'|adj" inputmode="decimal" value="'+esc(fmtN(t.adj))+'" placeholder="0"></label>'+
       '<button class="btn small danger" type="button" data-rtdel="'+i+'" aria-label="Remove tier '+(i+1)+'">Remove</button></div>';
   }).join('');
-  return '<section class="card" style="margin-top:16px"><h3 style="margin-bottom:4px">Rate card</h3><p class="hint" style="margin-top:0">Optional. Your hourly rates by engagement length and weekly hours, shown in the Rates tab. Saved in your data file. The first tier is usually the base (adds 0).</p>'+
+  return '<section class="card" style="margin-top:16px"><h3 style="margin-bottom:4px">Rate calculator</h3><p class="hint" style="margin-top:0">Work out your hourly rate for an engagement from its length and the hours you work a week. Optional. The figures below are saved in your data file.</p>'+calc+
+    '<h4 class="gt" style="margin:18px 0 8px">Your rates</h4>'+
     '<form class="f" id="rcset" novalidate onsubmit="return false">'+
     '<label>Currency<select id="rs-cur">'+['GBP','EUR','USD'].map(function(c){ return '<option'+(rc.currency===c?' selected':'')+'>'+c+'</option>'; }).join('')+'</select></label>'+
-    '<label>Base hourly rate<input id="rs-base" inputmode="decimal" value="'+esc(fmtN(rc.base))+'" placeholder="e.g. 60"><span class="help">For a full engagement. Leave empty to hide the rate card.</span></label>'+
+    '<label>Base hourly rate<input id="rs-base" inputmode="decimal" value="'+esc(fmtN(rc.base))+'" placeholder="e.g. 60"><span class="help">For a full engagement. Leave empty to switch the calculator off.</span></label>'+
     '<label>Hours per week in a full engagement<input id="rs-full" inputmode="decimal" value="'+esc(fmtN(rc.full))+'"></label>'+
     '<label>Added per hour for every 8 hours a week fewer<input id="rs-step" inputmode="decimal" value="'+esc(fmtN(rc.step))+'" placeholder="0"></label>'+
-    '<label style="grid-column:1/-1">Note under the tables (optional)<input id="rs-note" value="'+esc(rc.note)+'" placeholder="e.g. Rates exclude VAT"></label>'+
+    '<label style="grid-column:1/-1">Note under the calculator (optional)<input id="rs-note" value="'+esc(rc.note)+'" placeholder="e.g. Rates exclude VAT"></label>'+
     rows+
     '<div class="row" style="grid-column:1/-1"><button class="btn small" type="button" data-act="rc-add">Add length tier</button></div></form></section>';
 }
@@ -1564,7 +1554,7 @@ function render(){
   bn.innerHTML=bh;
   if(!loaded){ m.innerHTML='<p class="hint">Loading…</p>'; return; }
   if(supportsFS && !connected){ m.innerHTML=renderConnect(); return; }
-  m.innerHTML = ({today:renderToday,planner:renderPlanner,timesheet:renderTimesheet,income:renderIncome,reports:renderReports,rates:renderRates,assignments:renderAssignments,settings:renderSettings})[view]();
+  m.innerHTML = ({today:renderToday,planner:renderPlanner,timesheet:renderTimesheet,income:renderIncome,reports:renderReports,assignments:renderAssignments,settings:renderSettings})[view]();
   if(view==='planner') refreshPlannerTotals();
   if(view==='timesheet') refreshTimesheetTotals();
 }
@@ -1909,7 +1899,7 @@ document.addEventListener('submit', function(e){
   showForm=false; changed(); render(); toast('Client saved');
 });
 
-var VIEWS=['today','planner','timesheet','income','reports','rates','assignments','settings'];
+var VIEWS=['today','planner','timesheet','income','reports','assignments','settings'];
 document.addEventListener('submit', async function(e){
   var f=e.target;
   if(f.id==='lockform'){
