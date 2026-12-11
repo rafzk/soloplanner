@@ -44,6 +44,11 @@ button,input,select,textarea{font:inherit;color:inherit}
 header.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:18px 0 10px}
 header.top h1{font-size:18px;letter-spacing:.01em}
 .hdate{font-size:13px;color:var(--muted)}
+.focusbox{display:inline-flex;align-items:center;gap:8px;font-size:13px}
+.fsel{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.fsel select{max-width:230px}
+.fchip{display:inline-flex;align-items:center;gap:8px;background:var(--accent-soft);border:1px solid var(--accent);border-radius:99px;padding:3px 4px 3px 12px;font-weight:600;color:var(--ink)}
+body.focused::before{content:'';position:fixed;top:0;left:0;right:0;height:4px;background:var(--fc,var(--accent));z-index:60}
 #status{margin-left:auto;font-size:12px;color:var(--muted);font-family:var(--font-num)}
 #status.err{color:var(--crit);background:var(--crit-soft);padding:3px 10px;border-radius:99px;font-weight:600}
 nav.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:20px}
@@ -206,7 +211,7 @@ form.af .gt{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spac
   .tab{padding:10px 10px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-body.locked nav.tabs,body.locked #status,body.locked #banner,body.locked #lockbtn,body.locked #eyebtn,body.locked #hdate,body.locked #toast{display:none!important}
+body.locked nav.tabs,body.locked #status,body.locked #banner,body.locked #lockbtn,body.locked #eyebtn,body.locked #hdate,body.locked #focusbox,body.locked #toast{display:none!important}
 dialog#confirm{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px 22px;width:calc(100% - 32px);max-width:440px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
 dialog#confirm::backdrop,dialog#docdlg::backdrop{background:rgba(10,16,22,.5)}
 dialog#docdlg{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px 22px;width:calc(100% - 32px);max-width:520px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
@@ -310,7 +315,7 @@ details.past>summary{cursor:pointer;font-weight:600;font-size:18px;margin:28px 0
     --bg:#ffffff; --surface:#ffffff; --ink:#15212b; --muted:#5b6b78; --line:#dde3e8;
     --accent:#0e6b66; --accent-ink:#ffffff; --accent-soft:#dff1ef; color-scheme:light;
   }
-  header.top,nav.tabs,#banner,#toast,.noprint{display:none!important}
+  header.top,nav.tabs,#banner,#toast,.noprint,body.focused::before{display:none!important}
   body{background:#fff;font-size:12px}
   .wrap{max-width:none;padding:0}
   .scroll{overflow:visible;border:0}
@@ -323,6 +328,7 @@ details.past>summary{cursor:pointer;font-weight:600;font-size:18px;margin:28px 0
 <div class="wrap">
   <header class="top">
     <h1>Solo Planner</h1>
+    <span id="focusbox" class="focusbox"></span>
     <span class="hdate" id="hdate"></span>
     <span id="status" role="status" aria-live="polite"></span>
     <button class="btn small" id="eyebtn" data-act="eye"></button>
@@ -391,6 +397,14 @@ var state = { v:1, assignments:[], plan:{}, entries:{}, payments:{}, notes:{}, i
 var LOC = function(){ return state.settings.locale || 'en-GB'; };
 var CAP = function(){ var c=state.settings.capacity; return c>0 ? c : 5; };
 var byId = function(id){ return state.assignments.filter(function(x){ return x.id===id; })[0]; };
+/* Client focus: show ONE client everywhere (for screen sharing). Kept for this browser tab only; a reload keeps it, a new tab starts on All. */
+var FOCUSKEY='solo-planner-focus';
+var focusClient = (function(){ try{ return sessionStorage.getItem(FOCUSKEY)||'all'; }catch(e){ return 'all'; } })();
+function setFocus(id){ focusClient=id||'all'; try{ if(focusClient==='all') sessionStorage.removeItem(FOCUSKEY); else sessionStorage.setItem(FOCUSKEY,focusClient); }catch(e){} }
+function focusOn(){ return focusClient!=='all' && !!byId(focusClient); }
+function shown(){ return focusOn() ? state.assignments.filter(function(x){ return x.id===focusClient; }) : state.assignments; }
+function inFocus(a){ return !focusOn() || a.id===focusClient; }
+function repF(){ return focusOn() ? focusClient : repFilter; }
 
 var curSym = function(cur){ try{ var p=new Intl.NumberFormat(LOC(),{style:'currency',currency:cur}).formatToParts(0).filter(function(x){ return x.type==='currency'; })[0]; return p?p.value:cur+' '; }catch(e){ return cur+' '; } };
 var mk = function(){ return masked?' mask':''; };
@@ -783,7 +797,7 @@ function bankAt(a,w){
 function bankWeek(){ return tsMode==='month' ? iso(monday(monthEndDate(tsMonth))) : iso(weekAnchor); }
 function bankHTML(){
   var w=bankWeek(), rows='';
-  state.assignments.forEach(function(a){
+  shown().forEach(function(a){
     var b=bankAt(a,w); if(!b) return;
     var basis=b.mode==='week'?'this week':(b.mode==='month'?'this month':'total pot');
     rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td><td class="l">'+basis+'</td><td class="num">'+(b.carried===null?'—':r1(b.carried)+' d')+'</td><td class="num">'+r1(b.allow)+' d</td><td class="num">'+r1(b.used)+' d</td><td class="num'+(b.balance<-0.004?' over':'')+'"><strong>'+r1(b.balance)+' d</strong></td></tr>';
@@ -845,12 +859,12 @@ function emptyState(){
 function showDay(d){
   var g=d.getDay(); if(g!==0 && g!==6) return true;
   if(!state.settings.hideWeekends) return true;
-  return state.assignments.some(function(a){ var k=a.id+'|'+iso(d); return state.entries[k] || state.notes[k]; });
+  return shown().some(function(a){ var k=a.id+'|'+iso(d); return state.entries[k] || state.notes[k]; });
 }
 
 /* Today: log time with big targets. This is the view you use every day. */
 function checklistHTML(){
-  if(LS.get('solo-planner-checklist')==='1') return '';
+  if(focusOn() || LS.get('solo-planner-checklist')==='1') return '';
   var steps=[
     ['Add a client', state.assignments.length>0, '#assignments'],
     ['Check your weekly plan', LS.get('solo-planner-seen-plan')==='1', '#planner'],
@@ -886,8 +900,8 @@ function renderToday(){
   var wk=monday(today), wkISO=iso(wk), days=[], i;
   for(i=0;i<7;i++) days.push(addDays(wk,i));
   var vis=days.filter(showDay);
-  var runToday=state.assignments.filter(function(a){ return inRange(a,todayISO); });
-  var runWeek=state.assignments.filter(function(a){ return weekOverlaps(a,wkISO); });
+  var runToday=shown().filter(function(a){ return inRange(a,todayISO); });
+  var runWeek=shown().filter(function(a){ return weekOverlaps(a,wkISO); });
   var h='<div class="bar"><h2>Today</h2><span class="hint" style="margin:0">'+fmtDow(today)+' '+fmtDayY(today)+'</span></div>'+checklistHTML();
   if(!runToday.length) h+='<div class="card" style="margin-bottom:22px">No client runs today. You can still log time for this week below, or open the Clients tab to change dates.</div>';
   else h+='<div class="tcards">'+runToday.map(todayCard).join('')+'</div>';
@@ -916,8 +930,8 @@ function legendHTML(){ return '<p class="legend noprint" aria-hidden="true">Fewe
 /* The Planner lists only clients that run during the dates on screen; finished (or not yet started) ones can be shown on request. */
 var plShowAll = false;
 function plannerClients(fromISO, toISO){
-  var inRangeRows=state.assignments.filter(function(a){ return a.start<=toISO && (!a.end || a.end>=fromISO); });
-  return { rows: plShowAll ? state.assignments : inRangeRows, hidden: state.assignments.length-inRangeRows.length };
+  var inRangeRows=shown().filter(function(a){ return a.start<=toISO && (!a.end || a.end>=fromISO); });
+  return { rows: plShowAll ? shown() : inRangeRows, hidden: shown().length-inRangeRows.length };
 }
 function plannerNote(pc){
   if(!pc.hidden) return '';
@@ -947,8 +961,8 @@ function renderPlannerMonths(){
   });
   h+='<tr class="sum"><th class="sticky">Planned days</th>'+tots.map(function(t,mi){ return '<td class="num'+(t>caps[mi]+0.004?' over':'')+'">'+r1(round2(t))+'</td>'; }).join('')+'</tr>'+
      '<tr class="sum"><th class="sticky">Used days (Timesheet)</th>'+usedTots.map(function(t,mi){ return months[mi]>cur ? '<td></td>' : '<td class="num">'+f1(t)+'</td>'; }).join('')+'</tr>'+
-     '<tr class="sum"><th class="sticky">Capacity</th>'+caps.map(function(c){ return '<td class="num">'+r1(round2(c))+'</td>'; }).join('')+'</tr>'+
-     '<tr class="sum"><th class="sticky">Free days</th>'+tots.map(function(t,mi){ return '<td class="num'+(t>caps[mi]+0.004?' over':'')+'">'+r1(round2(Math.max(0,caps[mi]-t)))+'</td>'; }).join('')+'</tr>'+
+     (focusOn()?'':'<tr class="sum"><th class="sticky">Capacity</th>'+caps.map(function(c){ return '<td class="num">'+r1(round2(c))+'</td>'; }).join('')+'</tr>')+
+     (focusOn()?'':'<tr class="sum"><th class="sticky">Free days</th>'+tots.map(function(t,mi){ return '<td class="num'+(t>caps[mi]+0.004?' over':'')+'">'+r1(round2(Math.max(0,caps[mi]-t)))+'</td>'; }).join('')+'</tr>')+
      '<tr class="sum"><th class="sticky">Edit weeks</th>'+months.map(function(ym){ return '<td><button class="btn small" data-pmonth="'+ym+'">Open weeks</button></td>'; }).join('')+'</tr>'+
      '</tbody></table></div>'+plannerNote(pc);
   return h;
@@ -965,7 +979,7 @@ function renderPlanner(){
     '<div class="toolbar">'+seg([['p-mode-week','Week'],['p-mode-month','Month']],'p-mode-week')+
     navGroup('p-prev','p-next','<span class="lbl">'+fmtDay(parse(weeks[0]))+' – '+fmtDayY(pLast)+'</span>','Back 4 weeks','Forward 4 weeks')+
     '<button class="btn" data-act="p-today">Today</button></div>'+
-    '<p class="hint">The days you plan to work each week, one row per client. Capacity is '+r1(CAP())+' days a week (change it in Settings). Weeks you leave alone follow the client’s default; change any cell to override it, or clear it to go back to the default. The small number under each week is the days already logged in the Timesheet (▲ means more than planned).</p>'+legendHTML()+
+    '<p class="hint">The days you plan to work each week, one row per client. Capacity is '+r1(CAP())+' days a week'+(focusOn()?'':' (change it in Settings)')+'. Weeks you leave alone follow the client’s default; change any cell to override it, or clear it to go back to the default. The small number under each week is the days already logged in the Timesheet (▲ means more than planned).</p>'+legendHTML()+
     '<div class="scroll"><table class="grid"><thead><tr><th class="sticky">Week starting</th>'+
     weeks.map(function(w){ return '<th class="'+(w===thisW?'now':'')+'">'+fmtDay(parse(w))+'</th>'; }).join('')+'</tr></thead><tbody>';
   var pc=plannerClients(weeks[0], iso(pLast));
@@ -981,18 +995,18 @@ function renderPlanner(){
   h+='<tr class="sum"><th class="sticky">Planned days</th>'+weeks.map(function(w){ return '<td class="num" data-tot="'+w+'"></td>'; }).join('')+'</tr>'+
      '<tr class="sum"><th class="sticky">Used days (Timesheet)</th>'+weeks.map(function(w){
         if(w>thisW) return '<td></td>';
-        var ut=0; state.assignments.forEach(function(a){ ut+=usedDays(a,w); });
+        var ut=0; shown().forEach(function(a){ ut+=usedDays(a,w); });
         return '<td class="num">'+f1(ut)+'</td>'; }).join('')+'</tr>'+
-     '<tr class="sum"><th class="sticky">Free days (of '+r1(CAP())+')</th>'+weeks.map(function(w){ return '<td class="num" data-free="'+w+'"></td>'; }).join('')+'</tr>'+
+     (focusOn()?'':'<tr class="sum"><th class="sticky">Free days (of '+r1(CAP())+')</th>'+weeks.map(function(w){ return '<td class="num" data-free="'+w+'"></td>'; }).join('')+'</tr>')+
      '</tbody></table></div>'+plannerNote(pc);
   return h;
 }
 function refreshPlannerTotals(){
   document.querySelectorAll('[data-tot]').forEach(function(td){
     var w=td.getAttribute('data-tot'), t=0;
-    state.assignments.forEach(function(a){ t+=plannedDays(a,w); });
+    shown().forEach(function(a){ t+=plannedDays(a,w); });
     td.textContent = String(round2(t));
-    td.className = 'num'+(t>CAP()+0.004?' over':'');
+    td.className = 'num'+(!focusOn() && t>CAP()+0.004?' over':'');
     var fr=$('[data-free="'+w+'"]');
     if(fr){ fr.textContent = String(round2(Math.max(0,CAP()-t))); fr.className='num'+(t>CAP()+0.004?' over':''); }
   });
@@ -1037,7 +1051,7 @@ function shareText(a,days){
   return t+'\n\nTotal: '+s.total;
 }
 function shareClients(days){
-  return state.assignments.filter(function(a){ return days.some(function(d){ return (state.entries[a.id+'|'+iso(d)]||0)>0; }); });
+  return shown().filter(function(a){ return days.some(function(d){ return (state.entries[a.id+'|'+iso(d)]||0)>0; }); });
 }
 function shareMenuHTML(days){
   var cs=shareClients(days);
@@ -1081,7 +1095,7 @@ function renderTimesheet(){
   if(!state.assignments.length) return emptyState();
   var days=weekDays(), isM=tsMode==='month', f=iso(days[0]), l=iso(days[days.length-1]), word=isM?'month':'week';
   var vd=days.filter(showDay);
-  var rows=state.assignments.filter(function(a){ return (a.start<=l && (!a.end || a.end>=f)) || days.some(function(d){ return state.entries[a.id+'|'+iso(d)] || state.notes[a.id+'|'+iso(d)]; }); });
+  var rows=shown().filter(function(a){ return (a.start<=l && (!a.end || a.end>=f)) || days.some(function(d){ return state.entries[a.id+'|'+iso(d)] || state.notes[a.id+'|'+iso(d)]; }); });
   var shownYM = isM ? tsMonth : ymOf(addDays(weekAnchor,3));
   var picker = isM ? '<input type="month" id="t-month" value="'+shownYM+'" aria-label="Choose month">'
                    : '<input type="week" id="t-week" value="'+isoWeekOf(weekAnchor)+'" aria-label="Choose week">';
@@ -1110,14 +1124,14 @@ function renderTimesheet(){
   h+='<tr class="sum"><th class="sticky">Total (days)</th>'+vd.map(function(d){ return '<td class="num" data-dtot="'+iso(d)+'"></td>'; }).join('')+'<td class="tot num" id="ft"></td></tr></tbody></table></div>'+
     '<div class="tfoot"><button class="btn small danger" data-act="wk-clear">Clear this '+word+'…</button></div>';
   h+='<section class="card" id="bank" style="margin-top:16px"></section>';
-  var nl=[]; days.forEach(function(d){ state.assignments.forEach(function(a){ var n=state.notes[a.id+'|'+iso(d)]; if(n) nl.push({ d:d, a:a, n:n }); }); });
+  var nl=[]; days.forEach(function(d){ shown().forEach(function(a){ var n=state.notes[a.id+'|'+iso(d)]; if(n) nl.push({ d:d, a:a, n:n }); }); });
   if(nl.length) h+='<section class="card" style="margin-top:16px"><h3>Notes this '+word+'</h3>'+nl.map(function(x){ return '<p class="nline"><strong>'+fmtDow(x.d)+' '+fmtDay(x.d)+'</strong> · '+esc(x.a.name)+' · <span data-notetime="'+x.a.id+'|'+iso(x.d)+'">'+timeLabel(x.a,state.entries[x.a.id+'|'+iso(x.d)]||0)+'</span><br>'+esc(x.n).replace(/\n/g,'<br>')+'</p>'; }).join('')+'</section>';
   return h;
 }
 function refreshTimesheetTotals(){
   var bk=$('#bank'); if(bk) bk.innerHTML=bankHTML();
   var days=weekDays(), sums={};
-  state.assignments.forEach(function(a){
+  shown().forEach(function(a){
     var el=$('#rt-'+a.id); if(!el) return;
     var q=0; days.forEach(function(d){ q+=state.entries[a.id+'|'+iso(d)]||0; });
     el.innerHTML = q ? (round2(q)+' '+unit(a)+'<small>'+money(q*a.rate,a.currency)+'</small>') : '';
@@ -1126,7 +1140,7 @@ function refreshTimesheetTotals(){
   var totalDays=0;
   document.querySelectorAll('[data-dtot]').forEach(function(td){
     var d=td.getAttribute('data-dtot'), s=0;
-    state.assignments.forEach(function(a){ s+=dayEq(a,state.entries[a.id+'|'+d]||0); });
+    shown().forEach(function(a){ s+=dayEq(a,state.entries[a.id+'|'+d]||0); });
     totalDays+=s; td.textContent = s>0.004 ? r1(round2(s)) : '';
   });
   var ft=$('#ft');
@@ -1163,11 +1177,11 @@ function renderIncome(){
   for(i=0;i<21;i++) months.push(ymOf(new Date(start.getFullYear(), start.getMonth()+i, 1)));
   var received={}, outstanding={}, overdue={}, forecast={}, fDays=0, fHours=0;
   Object.keys(state.payments).forEach(function(k){
-    var a=byId(k.split('|')[0]); if(!a) return;
+    var a=byId(k.split('|')[0]); if(!a || !inFocus(a)) return;
     var p=state.payments[k]; if(p.date && p.date.slice(0,4)===String(today.getFullYear())) addTo(received,a.currency,p.amount);
   });
   var idx=months.indexOf(cur);
-  state.assignments.forEach(function(a){
+  shown().forEach(function(a){
     months.forEach(function(ym,mi){
       var s=monthStats(a,ym);
       if(ym<=cur){ var o=Math.max(0,s.L-s.R); if(o>0.004){ addTo(outstanding,a.currency,o); if(s.end<todayISO && todayISO>s.due) addTo(overdue,a.currency,o); } }
@@ -1184,10 +1198,10 @@ function renderIncome(){
     '</div>';
   function monthBlock(ym){
     var rows='', tot={}, totD=0;
-    state.assignments.forEach(function(a){
+    shown().forEach(function(a){
       var s=monthStats(a,ym);
       if(s.L<=0 && s.P<=0 && s.F<=0 && s.R<=0) return;
-      var st=statusOf(s), key=a.id+'|'+ym, sugg=suggestInvoiceNo(ym), sym=({GBP:'£',EUR:'€',USD:'$'}[a.currency]||esc(a.currency));
+      var st=statusOf(s), key=a.id+'|'+ym, sugg=focusOn()?'':suggestInvoiceNo(ym), sym=({GBP:'£',EUR:'€',USD:'$'}[a.currency]||esc(a.currency));
       addTo(tot,a.currency,s.F); totD+=s.Fd;
       var canFull = s.L>0.004 && s.R<s.L-0.005;
       var hasNo=!!(s.inv && s.inv.no), hasFile=!!(s.inv && s.inv.file), offer=!hasNo && sugg;
@@ -1261,7 +1275,7 @@ function curText(map){
 }
 function reportData(){
   var P=periodOf(repType,repAnchor), f=iso(P.from), t=iso(P.to), d;
-  var as=state.assignments.filter(function(a){ return repFilter==='all' || a.id===repFilter; });
+  var as=state.assignments.filter(function(a){ return repF()==='all' || a.id===repF(); });
   var per={}, lines=[], work=0, soFar=0;
   as.forEach(function(a){ per[a.id]={ qty:0, deq:0, hours:0, earned:0, planned:0, received:0 }; });
   for(d=new Date(P.from); d<=P.to; d=addDays(d,1)){
@@ -1332,7 +1346,7 @@ function renderReports(){
   var R=reportData(), tot={ deq:0, hours:0, planned:0 }, earned={}, received={};
   R.as.forEach(function(a){ var s=R.per[a.id]; tot.deq+=s.deq; tot.hours+=s.hours; tot.planned+=s.planned; addTo(earned,a.currency,s.earned); addTo(received,a.currency,s.received); });
   var isCur = iso(periodOf(repType,today).from)===R.f;
-  var fname = repFilter==='all' ? '' : byId(repFilter).name;
+  var fname = repF()==='all' ? '' : byId(repF()).name;
   /* In the current period, utilisation is measured against the working days that have already passed, not the whole period */
   var den = isCur ? R.workSoFar : (R.f>todayISO ? 0 : R.work);
   var util = den ? tot.deq/den : 0;
@@ -1342,7 +1356,7 @@ function renderReports(){
     '<div class="toolbar noprint">'+seg(PERIODS.map(function(p){ return ['r-type-'+p[0],p[1]]; }), 'r-type-'+repType)+
     navGroup('r-prev','r-next','<span class="lbl">'+esc(R.P.label)+'</span>','Previous period','Next period')+
     '<button class="btn" data-act="r-now">Today</button><span class="sp"></span>'+
-    '<select class="sel" id="r-filter" aria-label="Client"><option value="all">All clients</option>'+state.assignments.map(function(a){ return '<option value="'+a.id+'"'+(a.id===repFilter?' selected':'')+'>'+esc(a.name)+'</option>'; }).join('')+'</select></div>'+
+    (focusOn()?'':'<select class="sel" id="r-filter" aria-label="Client"><option value="all">All clients</option>'+state.assignments.map(function(a){ return '<option value="'+a.id+'"'+(a.id===repFilter?' selected':'')+'>'+esc(a.name)+'</option>'; }).join('')+'</select>')+'</div>'+
     '<p class="hint"><strong>'+esc(R.P.label)+'</strong>'+(isCur?' (current)':'')+' · '+fmtDayY(R.P.from)+' to '+fmtDayY(R.P.to)+' · '+(fname?esc(fname):'All clients')+'</p>';
   h+='<div class="tiles">'+
     '<div class="tile"><div class="k">Days worked</div><div class="v">'+r1(round2(tot.deq))+'</div><small>≈ '+r1(round2(tot.hours))+' hours · planned '+r1(round2(tot.planned))+' days</small></div>'+
@@ -1391,7 +1405,7 @@ function csvCell(v){ v=v==null?'':String(v); return /[",;\n\r]/.test(v) ? '"'+v.
 function exportReportCSV(){
   var R=reportData(), L=[];
   var row=function(arr){ L.push(arr.map(csvCell).join(',')); };
-  var fname = repFilter==='all' ? 'All' : byId(repFilter).name;
+  var fname = repF()==='all' ? 'All' : byId(repF()).name;
   row(['Solo Planner report', R.P.label]); row(['From', R.f]); row(['To', R.t]); row(['Clients', fname]); row(['Working days (Mon-Fri)', R.work]); row([]);
   row(['Summary']);
   row(['Client','Role','Description','Billing','Rate','Currency','Logged','Unit','Day equivalent','Hours','Planned days','Earned','Received','Paid for']);
@@ -1415,11 +1429,11 @@ function fieldErr(id,msg){
   if(inp){ if(msg) inp.setAttribute('aria-invalid','true'); else inp.removeAttribute('aria-invalid'); }
 }
 function renderAssignments(){
-  var a = editing ? byId(editing) : null;
-  var open = showForm || !!a || !state.assignments.length;
+  var a = (editing && inFocus({id:editing})) ? byId(editing) : null;
+  var open = focusOn() ? !!a : (showForm || !!a || !state.assignments.length);
   var v = a || { name:'', rateType:'day', rate:'', currency:'GBP', start:todayISO, end:'', perWeek:5, hoursPerDay:8, terms:30, allowMode:'none', allowDays:'' };
   var am=v.allowMode||'none';
-  var h='<div class="bar"><h2>Clients</h2>'+(open?'':'<button class="btn primary" data-act="add-client">Add client</button>')+'</div>';
+  var h='<div class="bar"><h2>Clients</h2>'+(open||focusOn()?'':'<button class="btn primary" data-act="add-client">Add client</button>')+'</div>';
   if(open){
     h+='<form class="f af card" id="aform" novalidate><h3 style="margin-bottom:14px">'+(a?'Edit client':'New client')+'</h3>'+
     '<div class="grp" role="group" aria-labelledby="g1"><h4 class="gt" id="g1" style="margin:0">Client</h4>'+
@@ -1457,8 +1471,8 @@ function renderAssignments(){
         (supportsDir?'<button class="btn small" data-docadd="'+x.id+'">Add document</button>':'')+'</div>' : '')+'</div>'+
       '<div class="ctl"><button class="btn small" data-edit="'+x.id+'">Edit</button></div></div>';
   };
-  var activeL=state.assignments.filter(function(x){ return stateOf(x)[0]!=='ended'; });
-  var endedL=state.assignments.filter(function(x){ return stateOf(x)[0]==='ended'; }).sort(function(p,q){ return p.end<q.end?1:(p.end>q.end?-1:0); });
+  var activeL=shown().filter(function(x){ return stateOf(x)[0]!=='ended'; });
+  var endedL=shown().filter(function(x){ return stateOf(x)[0]==='ended'; }).sort(function(p,q){ return p.end<q.end?1:(p.end>q.end?-1:0); });
   h+='<div class="alist">'+activeL.map(clientRow).join('')+'</div>';
   if(endedL.length) h+='<details class="past" id="ended-d"'+((endedOpen||!activeL.length)?' open':'')+'><summary>Ended clients ('+endedL.length+')</summary><div class="alist" style="margin-top:0">'+endedL.map(clientRow).join('')+'</div></details>';
   return h;
@@ -1536,6 +1550,9 @@ function renderConnect(){
 
 /* ---------- render ---------- */
 function render(){
+  /* Forget the focus only if its client really is gone; an empty state just means the data file is not loaded yet. */
+  if(loaded && state.assignments.length && focusClient!=='all' && !byId(focusClient)) setFocus('all');
+  if(view==='settings' && focusOn()) view='today';
   document.querySelectorAll('.tab').forEach(function(b){ if(b.getAttribute('data-view')===view) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
   var m=$('#main'), bn=$('#banner');
   var bh='';
@@ -1545,6 +1562,19 @@ function render(){
   document.body.classList.toggle('locked', locked);
   $('#hdate').textContent = fmtDow(today)+' '+fmtDayY(today);
   $('#lockbtn').hidden = !pwGet();
+  var fb=$('#focusbox'), fo=focusOn();
+  document.body.classList.toggle('focused', fo);
+  document.querySelector('.tab[data-view="settings"]').hidden = fo;
+  if(fo){
+    var fa=byId(focusClient);
+    document.body.style.setProperty('--fc', fa.color);
+    fb.innerHTML='<span class="fchip"><span class="dot" style="background:'+fa.color+'"></span>Showing only '+esc(fa.name)+'<button class="btn small" data-act="focus-all">Show all clients</button></span>';
+  } else {
+    document.body.style.removeProperty('--fc');
+    fb.innerHTML = state.assignments.length>1
+      ? '<label class="fsel"><span>Show</span><select class="sel" id="focus" aria-label="Show one client everywhere, to hide the others when sharing your screen"><option value="all">All clients</option>'+state.assignments.map(function(a){ return '<option value="'+a.id+'">'+esc(a.name)+'</option>'; }).join('')+'</select></label>'
+      : '';
+  }
   var eb=$('#eyebtn');
   eb.innerHTML = masked
     ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Show amounts'
@@ -1654,6 +1684,7 @@ document.addEventListener('click', function(e){
   else if(act==='t-mode-month'){ if(tsMode!=='month'){ tsMonth=ymOf(addDays(weekAnchor,3)); tsMode='month'; noteKey=null; render(); } }
   else if(act==='t-mode-week'){ if(tsMode!=='week'){ weekAnchor=firstWeekOf(tsMonth); tsMode='week'; noteKey=null; render(); } }
   else if(act==='eye'){ setMasked(!masked); render(); }
+  else if(act==='focus-all'){ setFocus('all'); editing=null; showForm=false; noteKey=null; render(); }
   else if(act==='lock'){ setUnlocked(false); pwChange=false; noteKey=null; editing=null; showForm=false; render(); window.scrollTo(0,0); }
   else if(act==='pw-change'){ pwChange=true; render(); var pc=$('#pwc')||$('#pwn1'); if(pc) pc.focus(); }
   else if(act==='pw-cancel'){ pwChange=false; render(); }
@@ -1674,9 +1705,9 @@ document.addEventListener('click', function(e){
   else if(act==='cf-no'){ closeConfirm(false); }
   else if(act==='wk-clear'){
     var cdays=weekDays(), cw=tsMode==='month'?'month':'week', c0=cdays[0], c1=cdays[cdays.length-1];
-    askConfirm('Clear this '+cw+'?', 'This deletes every time entry and note from '+fmtDay(c0)+' to '+fmtDayY(c1)+', for all clients. You can undo it right after.', 'Clear '+cw, function(){
+    askConfirm('Clear this '+cw+'?', 'This deletes every time entry and note from '+fmtDay(c0)+' to '+fmtDayY(c1)+', for '+(focusOn()?byId(focusClient).name:'all clients')+'. You can undo it right after.', 'Clear '+cw, function(){
       var snap=snapshot();
-      weekDays().forEach(function(d){ state.assignments.forEach(function(a){ delete state.entries[a.id+'|'+iso(d)]; delete state.notes[a.id+'|'+iso(d)]; }); });
+      weekDays().forEach(function(d){ shown().forEach(function(a){ delete state.entries[a.id+'|'+iso(d)]; delete state.notes[a.id+'|'+iso(d)]; }); });
       noteKey=null; changed(); render(); toast('Cleared this '+cw, snap);
     });
   }
@@ -1827,6 +1858,8 @@ document.addEventListener('change', function(e){
   } else if(t.id==='t-week'){
     var wm=mondayOfIsoWeek(t.value); if(!wm) return;
     weekAnchor=wm; noteKey=null; render();
+  } else if(t.id==='focus'){
+    setFocus(t.value); editing=null; showForm=false; noteKey=null; render(); window.scrollTo(0,0);
   } else if(t.id==='r-filter'){
     repFilter=t.value; render();
   } else if(t.id==='s-cap'){

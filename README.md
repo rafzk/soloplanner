@@ -9,7 +9,7 @@ A planner for consultants and freelancers who work for several clients. In a sin
 - Works offline in the browser. No account, no server, no build step: it is one file, [index.html](index.html).
 - Your data lives in a JSON file you own. Chrome and Edge save to it automatically; other browsers use Export / Import.
 - Supports GBP, EUR and USD. Totals are per currency, with no conversion.
-- Optional password lock and a "hide amounts" toggle (remembered in the browser).
+- Optional password lock, a "hide amounts" toggle, and a client selector that shows one client everywhere, for sharing your screen.
 - Undo for destructive actions, keyboard navigation in grids, light and dark themes, print-friendly reports.
 
 ## Screenshots
@@ -21,6 +21,7 @@ Taken with the built-in example data.
 | **Today**<br>![Today](docs/screenshots/today.png) | **Planner**<br>![Planner](docs/screenshots/planner.png) |
 | **Timesheet**<br>![Timesheet](docs/screenshots/timesheet.png) | **Income**<br>![Income](docs/screenshots/income.png) |
 | **Reports**<br>![Reports](docs/screenshots/reports.png) | **Clients**<br>![Clients](docs/screenshots/assignments.png) |
+| **One client only**<br>![One client only](docs/screenshots/focus.png) | |
 
 ## Getting started
 
@@ -113,6 +114,22 @@ Everything that is not a client.
 - **Password (optional):** set (at least 4 characters), change, lock now, remove. Once a password is set, a **Lock** button also appears in the header.
 - **Clear all data** (with confirmation and undo) is at the bottom.
 
+## Sharing your screen: show one client
+
+Pick a client in the **Show** menu at the top and the whole app shows only that client: Today, Planner, Timesheet, Income, Reports and Clients. A coloured bar and a "Showing only …" chip stay visible, and **Show all clients** brings everything back.
+
+What changes while one client is selected:
+- Every list, total, tile, chart, note, invoice number and payment covers that client only. The Reports client filter and the CSV / PDF exports follow it.
+- Aggregates that would reveal other work are removed: the Capacity and Free days rows in the Planner, the invoice-number suggestion (it comes from all invoices), and the Getting started checklist.
+- The **Settings** tab is hidden (it holds your rate calculator, password and data file), and you cannot add other clients.
+- "Clear this week" only clears the selected client, and its confirmation says so.
+- The choice is remembered for this browser tab, so a reload keeps it. A new tab starts on All clients.
+
+Limits, so you do not rely on it more than you should:
+- It is a view filter, not security. The data file still holds every client, and nothing is encrypted.
+- Choose the client **before** you start sharing: the menu lists every client name while it is open. Once one is selected the menu is replaced by the chip, so the other names are not on screen.
+- The status pill at the top right shows the name of your data file, and the browser tab and address bar are not affected. Check them if the file name is sensitive.
+
 ## Plan vs contract days
 
 Two separate ideas:
@@ -138,6 +155,7 @@ The "Contract days left" table shows, per client: **Carried in**, **New days**, 
 - **Undo:** clearing an entry, resetting a row, filling from plan, marking received, deleting a client, clearing a week or all data, and replacing data from an import can be undone from the toast for a few seconds.
 - **Password lock:** optional screen lock for this browser only. The password is hashed (PBKDF2, 200,000 iterations) in local storage. It does **not** encrypt the data file.
 - **Hide amounts:** masks money values on screen. Visible by default; the choice is remembered.
+- **Client selector:** shows one client everywhere while you share your screen. See "Sharing your screen" above for what it hides and what it does not.
 - **Network:** the only external request is Google Fonts (IBM Plex). Everything else is local. Offline, the app falls back to system fonts.
 - **Data files are cleaned when loaded:** client ids, colours, currencies, dates, numbers, text fields, documents, plan, entries, notes, payments, invoices and settings (an unknown locale falls back to English UK) are forced into safe shapes, because they end up in HTML attributes and in calculations. Values that make no sense are dropped, so a hand-edited file will not break the app, but it can lose those values the next time it is saved. Keep a backup before editing the JSON by hand.
 - **Browser support:** Chrome and Edge give you automatic saving, the invoice folder and client documents. Other browsers can use everything else, but you have to export a copy to keep your changes.
