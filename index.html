@@ -403,6 +403,8 @@ var focusClient = (function(){ try{ return sessionStorage.getItem(FOCUSKEY)||'al
 function setFocus(id){ focusClient=id||'all'; try{ if(focusClient==='all') sessionStorage.removeItem(FOCUSKEY); else sessionStorage.setItem(FOCUSKEY,focusClient); }catch(e){} }
 function focusOn(){ return focusClient!=='all' && !!byId(focusClient); }
 function shown(){ return focusOn() ? state.assignments.filter(function(x){ return x.id===focusClient; }) : state.assignments; }
+/* While one client is shown, the data file name is not displayed (it can name a client or an employer). */
+function fileLabel(){ return focusOn() ? 'data file' : fileName; }
 function inFocus(a){ return !focusOn() || a.id===focusClient; }
 function repF(){ return focusOn() ? focusClient : repFilter; }
 
@@ -514,11 +516,11 @@ function setStatus(){
   var el=$('#status'), t='', err=false;
   if(!supportsFS){ t='Not saved to a file · use Export'; err=true; }
   else if(!connected){ t=''; }
-  else if(persist==='dirty'){ t=fileName+' · unsaved changes…'; }
-  else if(persist==='saving'){ t=fileName+' · saving…'; }
-  else if(persist==='saved'){ t=fileName+' · saved'; }
-  else if(persist==='conflict'){ t=fileName+' · changed elsewhere'; err=true; }
-  else if(persist==='error'){ t='Could not save '+fileName; err=true; }
+  else if(persist==='dirty'){ t=fileLabel()+' · unsaved changes…'; }
+  else if(persist==='saving'){ t=fileLabel()+' · saving…'; }
+  else if(persist==='saved'){ t=fileLabel()+' · saved'; }
+  else if(persist==='conflict'){ t=fileLabel()+' · changed elsewhere'; err=true; }
+  else if(persist==='error'){ t='Could not save '+fileLabel(); err=true; }
   el.textContent=t; el.className=err?'err':'';
 }
 /* Data files are untrusted: ids, colours, currencies, dates and numbers are forced into safe shapes on load,
@@ -1557,13 +1559,14 @@ function render(){
   var m=$('#main'), bn=$('#banner');
   var bh='';
   if(conflict) bh='<span>This file was changed outside this window (another device or your sync service).</span><button class="btn small" data-act="conf-load">Load the file’s version</button><button class="btn small danger" data-act="conf-over">Overwrite with mine</button>';
-  else if(connected && persist==='error') bh='<span>Could not save to '+esc(fileName)+'. Your changes are still on screen.</span><button class="btn small" data-act="retry-save">Try again</button><button class="btn small" data-act="export">Export a copy</button>';
+  else if(connected && persist==='error') bh='<span>Could not save to '+esc(fileLabel())+'. Your changes are still on screen.</span><button class="btn small" data-act="retry-save">Try again</button><button class="btn small" data-act="export">Export a copy</button>';
   else if(!supportsFS) bh='<span>This browser can’t save to a file on its own, so changes are lost when you close the tab. Use Chrome or Edge for automatic saving, or export a copy often.</span><button class="btn small" data-act="export">Export a copy now</button>';
   document.body.classList.toggle('locked', locked);
   $('#hdate').textContent = fmtDow(today)+' '+fmtDayY(today);
   $('#lockbtn').hidden = !pwGet();
   var fb=$('#focusbox'), fo=focusOn();
   document.body.classList.toggle('focused', fo);
+  setStatus();
   document.querySelector('.tab[data-view="settings"]').hidden = fo;
   if(fo){
     var fa=byId(focusClient);
@@ -1725,7 +1728,7 @@ document.addEventListener('click', function(e){
     });
   }
   else if(act==='conf-over'){
-    askConfirm('Overwrite the file?', 'The changes made to '+fileName+' elsewhere (another device or your sync service) will be lost and replaced with what is in this window.', 'Overwrite', function(){
+    askConfirm('Overwrite the file?', 'The changes made to '+fileLabel()+' elsewhere (another device or your sync service) will be lost and replaced with what is in this window.', 'Overwrite', function(){
       conflict=false; flush(true); render();
     });
   }

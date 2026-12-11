@@ -128,7 +128,8 @@ What changes while one client is selected:
 Limits, so you do not rely on it more than you should:
 - It is a view filter, not security. The data file still holds every client, and nothing is encrypted.
 - Choose the client **before** you start sharing: the menu lists every client name while it is open. Once one is selected the menu is replaced by the chip, so the other names are not on screen.
-- The status pill at the top right shows the name of your data file, and the browser tab and address bar are not affected. Check them if the file name is sensitive.
+- The data file name is replaced by "data file" in the status pill and in warnings while one client is shown. The browser tab title ("Solo Planner") and address bar do not show client names.
+- If the file changes on another device, the selection stays; if the selected client no longer exists, the app goes back to All clients.
 
 ## Plan vs contract days
 
