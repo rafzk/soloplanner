@@ -762,6 +762,8 @@ function plannedOnDate(a,dISO){
 var r1 = function(v){ return String(Math.round(v*100)/100); };
 var f1 = function(v){ return String(Math.round(v*10)/10); }; /* one decimal, for the small "used" figures */
 function dayEq(a,q){ return a.rateType==='day' ? q : q/a.hoursPerDay; }
+/* For hourly clients: the same time in days, so it can be compared with day-rate clients and the month's day total. */
+function inDays(a,q){ return (a.rateType==='hour' && q>0.004) ? r1(round2(dayEq(a,q)))+' d' : ''; }
 function usedDays(a,w){
   var t=0,i; for(i=0;i<7;i++) t+=state.entries[a.id+'|'+iso(addDays(parse(w),i))]||0;
   return dayEq(a,t);
@@ -1218,8 +1220,8 @@ function renderIncome(){
           (hasFile ? '<small><button class="hlink under" data-invdetach="'+key+'">Remove link</button></small>' : '')
         : '—';
       rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td>'+
-        '<td class="num">'+(s.qty?round2(s.qty)+' '+unit(a):'—')+'<small>'+(s.L?money(s.L,a.currency):'')+'</small></td>'+
-        '<td class="num">'+(s.Fq>0.004?r1(round2(s.Fq))+' '+unit(a):'—')+'<small>'+(s.F>0.004?money(s.F,a.currency):'')+'</small></td>'+
+        '<td class="num">'+(s.qty?round2(s.qty)+' '+unit(a):'—')+'<small>'+[inDays(a,s.qty),(s.L?money(s.L,a.currency):'')].filter(Boolean).join(' · ')+'</small></td>'+
+        '<td class="num">'+(s.Fq>0.004?r1(round2(s.Fq))+' '+unit(a):'—')+'<small>'+[inDays(a,s.Fq),(s.F>0.004?money(s.F,a.currency):'')].filter(Boolean).join(' · ')+'</small></td>'+
         '<td>'+invCell+'</td>'+
         '<td>'+(billable
           ? '<span class="amtwrap"><span class="cur" aria-hidden="true">'+sym+'</span><input class="amt'+mk()+'" inputmode="decimal" data-rec="'+key+'" value="'+(s.R?String(round2(s.R)):'')+'" placeholder="–" aria-label="Received in '+esc(a.currency)+' for '+esc(a.name)+', '+monthLabel(ym)+'"></span>'+

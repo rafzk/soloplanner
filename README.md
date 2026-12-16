@@ -67,6 +67,8 @@ Money view, by month, per client.
 
 Top tiles: Received this year, Outstanding, Overdue, Forecast for the next 3 months.
 
+For hourly clients, Logged and Forecast show the hours and, underneath, the same time in days (hours divided by the client's hours per day), so they add up to the month's day total.
+
 | Column | Meaning |
 |---|---|
 | Logged | Time logged in the Timesheet, with its money value |
