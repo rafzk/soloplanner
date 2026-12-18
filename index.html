@@ -44,6 +44,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 header.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:18px 0 10px}
 header.top h1{font-size:18px;letter-spacing:.01em}
 .hdate{font-size:13px;color:var(--muted)}
+.rsec tr.cur td{background:var(--accent-soft)}
 .offtag{display:inline-block;font-size:10px;font-weight:700;color:var(--warn);text-transform:uppercase;letter-spacing:.03em}
 .grid th.off,.grid td.off{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--warn) 14%,transparent) 6px 12px)}
 .card.off{border-left:4px solid var(--warn);margin-bottom:16px}
@@ -400,7 +401,7 @@ var masked = LS.get('solo-planner-mask')==='1';
 function setMasked(on){ masked=on; if(on) LS.set('solo-planner-mask','1'); else LS.del('solo-planner-mask'); }
 
 /* ---------- state ---------- */
-var DEFAULTS = { capacity:5, hideWeekends:false, locale:'en-GB' };
+var DEFAULTS = { capacity:5, hideWeekends:false, locale:'en-GB', irsPct:35 };
 var state = { v:1, assignments:[], plan:{}, entries:{}, payments:{}, notes:{}, invoices:{}, timeoff:[], settings:Object.assign({},DEFAULTS) };
 var LOC = function(){ return state.settings.locale || 'en-GB'; };
 var CAP = function(){ var c=state.settings.capacity; return c>0 ? c : 5; };
@@ -454,7 +455,8 @@ function closeConfirm(run){
   if(run && fn) fn();
 }
 var noteKey = null;
-var repType = 'month', repAnchor = new Date(today), repFilter = 'all';
+var repType = 'month', repAnchor = new Date(today), repFilter = 'all', irsYear = today.getFullYear();
+function IRSP(){ var v=state.settings.irsPct; return (v>=0 && v<=100) ? v : 35; }
 var loaded = false;
 
 /* ---------- undo toast ---------- */
@@ -570,6 +572,7 @@ function applyData(d){
   if(typeof st.locale!=='string') st.locale=DEFAULTS.locale;
   var cp=parseFloat(st.capacity); st.capacity=isFinite(cp)?Math.min(7,Math.max(0.5,cp)):DEFAULTS.capacity;
   st.hideWeekends=st.hideWeekends===true;
+  var ip=parseFloat(st.irsPct); st.irsPct=(isFinite(ip)&&ip>=0&&ip<=100)?ip:DEFAULTS.irsPct;
   st.rates=cleanRates(st.rates);
   state.settings=st;
 }
@@ -1349,6 +1352,45 @@ function reportData(){
   });
   return { P:P, f:f, t:t, as:as, per:per, lines:lines, work:work, workSoFar:soFar, off:offN };
 }
+/* IRS summary: invoicing per calendar quarter (Jan to Dec), and the share of it set in Settings (35% by default).
+   An invoice is a client + month with an invoice record. Its amount is the value of the time logged for that client and month (no VAT).
+   It counts in the quarter of the date issued on AT; if that is missing, the date sent, then the end of the month worked. */
+function irsData(year){
+  var q=[0,1,2,3].map(function(i){ return { n:i+1, tot:{}, lines:[] }; }), fallback=0;
+  Object.keys(state.invoices).forEach(function(k){
+    var iv=state.invoices[k], pp=k.split('|'), a=byId(pp[0]);
+    if(!a || !iv || !inFocus(a) || !(iv.no || iv.atNo || iv.atDate || iv.sent)) return;
+    var date=iv.atDate, src='AT date';
+    if(!date){ date=iv.sent; src='sent date'; }
+    if(!date){ date=iso(monthEndDate(pp[1])); src='month worked'; }
+    if(date.slice(0,4)!==String(year)) return;
+    var qi=Math.floor((parseInt(date.slice(5,7),10)-1)/3), amt=monthStats(a,pp[1]).L;
+    if(src!=='AT date') fallback++;
+    q[qi].lines.push({ a:a, ym:pp[1], no:iv.no||'', atNo:iv.atNo||'', date:date, src:src, amt:amt });
+    addTo(q[qi].tot, a.currency, amt);
+  });
+  q.forEach(function(x){ x.lines.sort(function(m,n){ return m.date<n.date?-1:(m.date>n.date?1:0); }); });
+  return { q:q, fallback:fallback };
+}
+function irsHTML(){
+  var pct=IRSP(), D=irsData(irsYear), yt={}, curQ=(irsYear===today.getFullYear()) ? Math.floor(today.getMonth()/3) : -1;
+  var part=function(map){ var o={}; Object.keys(map).forEach(function(c){ o[c]=map[c]*pct/100; }); return o; };
+  var span=['Jan – Mar','Apr – Jun','Jul – Sep','Oct – Dec'], nInv=0;
+  D.q.forEach(function(x){ nInv+=x.lines.length; Object.keys(x.tot).forEach(function(c){ addTo(yt,c,x.tot[c]); }); });
+  var rows=D.q.map(function(x,i){
+    return '<tr'+(i===curQ?' class="cur"':'')+'><td>Q'+x.n+'<small>'+span[i]+'</small></td><td class="num">'+x.lines.length+'</td><td class="num">'+curText(x.tot)+'</td><td class="num"><strong>'+curText(part(x.tot))+'</strong></td></tr>';
+  }).join('');
+  rows+='<tr class="rtot"><td>'+irsYear+'</td><td class="num">'+nInv+'</td><td class="num">'+curText(yt)+'</td><td class="num">'+curText(part(yt))+'</td></tr>';
+  var det=D.q.filter(function(x){ return x.lines.length; }).map(function(x){
+    return '<details class="past"><summary>Q'+x.n+' invoices ('+x.lines.length+')</summary><div class="scroll"><table class="inc"><thead><tr><th class="l">Client</th><th class="l">Internal no.</th><th class="l">AT no.</th><th>Date</th><th>Amount</th></tr></thead><tbody>'+
+      x.lines.map(function(l){ return '<tr><td class="l"><span class="dot" style="background:'+l.a.color+'"></span> '+esc(l.a.name)+'<small>'+esc(monthLabel(l.ym))+'</small></td><td class="l">'+(l.no?esc(l.no):'—')+'</td><td class="l">'+(l.atNo?esc(l.atNo):'—')+'</td><td class="num">'+esc(fmtDayY(parse(l.date)))+'<small>'+(l.src==='AT date'?'AT date':esc(l.src)+' (no AT date)')+'</small></td><td class="num">'+money(l.amt,l.a.currency)+'</td></tr>'; }).join('')+
+      '</tbody></table></div></details>';
+  }).join('');
+  return '<section class="rsec" id="irs"><h3>IRS: invoicing by quarter</h3>'+
+    '<div class="toolbar noprint">'+navGroup('irs-prev','irs-next','<span class="lbl">'+irsYear+'</span>','Previous year','Next year')+'<button class="btn" data-act="irs-now">This year</button></div>'+
+    '<div class="scroll"><table class="inc"><thead><tr><th class="l">Quarter</th><th>Invoices</th><th>Invoiced</th><th>'+r1(pct)+'% of invoiced</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+det+
+    '<p class="foot">Always January to December. '+(focusOn()?'Only the selected client. ':'All clients. ')+'An invoice is a client and month with an invoice record in Income. Its amount is the value of the time logged for that client and month, without VAT. It counts in the quarter of the date issued on AT'+(D.fallback?'; '+D.fallback+(D.fallback===1?' invoice has':' invoices have')+' no AT date, so the date sent or the end of the month worked is used (shown in the lists)':'')+'. Totals are per currency, with no conversion. The percentage is set in Settings.</p></section>';
+}
 /* Internal and AT invoice numbers for the invoices whose month falls in the period: one value per invoice, with its month (or AT date) underneath. */
 function invsSorted(s){ return (s.invs||[]).slice().sort(function(x,y){ return x.ym<y.ym?-1:(x.ym>y.ym?1:0); }); }
 function invInternalHTML(s){
@@ -1430,7 +1472,7 @@ function renderReports(){
     '<div class="tile"><div class="k">Received</div>'+curLines(received)+'<small>Payments dated in this period</small></div>'+
     '</div>';
   var active=R.as.filter(function(a){ var s=R.per[a.id]; return s.qty || s.planned>0.004 || s.received; });
-  if(!active.length) return h+'<div class="card">Nothing logged or planned in this period.</div>';
+  if(!active.length) return h+'<div class="card">Nothing logged or planned in this period.</div>'+irsHTML();
   var worked=active.filter(function(a){ return R.per[a.id].qty; });
   var subs=subPeriods(repType,R.P.from,R.P.to);
   if(worked.length) h+=chartHTML(subs,worked,R);
@@ -1443,6 +1485,7 @@ function renderReports(){
   });
   rows+='<tr class="rtot"><td>Total</td><td></td><td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+r1(round2(tot.planned))+'</td><td class="num">'+curText(earned)+'</td><td class="num">'+curText(received)+'</td><td></td><td></td></tr>';
   h+='<section class="rsec"><h3>By client</h3><div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Days</th><th>Planned days</th><th>Earned</th><th>Received</th><th class="l">Internal invoice</th><th class="l">AT invoice</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+  h+=irsHTML();
   if(worked.length){
     var br='';
     subs.forEach(function(sp){
@@ -1615,6 +1658,7 @@ function renderSettings(){
   var h='<div class="bar"><h2>Settings</h2></div>';
   h+='<section class="card"><h3 style="margin-bottom:10px">General</h3><form class="f" id="sform" novalidate>'+
     '<label>Working days per week (capacity)<input id="s-cap" inputmode="decimal" value="'+esc(r1(CAP()))+'"><span class="help">Used by the Planner to show free days. Use 3 or 4 if you work part-time.</span></label>'+
+    '<label>IRS coefficient (%)<input id="s-irs" inputmode="decimal" value="'+esc(r1(IRSP()))+'"><span class="help">The share of what you invoiced that the quarterly IRS summary in Reports shows. 35 by default.</span></label>'+
     '<label>Date and number format<select id="s-loc">'+LOCALES.map(function(l){ return '<option value="'+l[0]+'"'+(LOC()===l[0]?' selected':'')+'>'+l[1]+'</option>'; }).join('')+'</select><span class="help">Weeks start on Monday.</span></label>'+
     '<label class="chk"><input type="checkbox" id="s-hw"'+(state.settings.hideWeekends?'':' checked')+'> Show weekends in Today and Timesheet</label></form></section>';
   h+=timeoffCardHTML();
@@ -1796,6 +1840,9 @@ document.addEventListener('click', function(e){
   else if(act==='r-prev'){ shiftPeriod(-1); render(); }
   else if(act==='r-next'){ shiftPeriod(1); render(); }
   else if(act==='r-now'){ repAnchor=new Date(today); render(); }
+  else if(act==='irs-prev'){ irsYear--; renderKeepFocus(); }
+  else if(act==='irs-next'){ irsYear++; renderKeepFocus(); }
+  else if(act==='irs-now'){ irsYear=today.getFullYear(); renderKeepFocus(); }
   else if(act && act.indexOf('r-type-')===0){ repType=act.slice(7); render(); }
   else if(act==='r-csv'){ closeMenus(); exportReportCSV(); }
   else if(act==='r-print'){ closeMenus(); window.print(); }
@@ -1963,6 +2010,8 @@ document.addEventListener('change', function(e){
     setFocus(t.value); editing=null; showForm=false; noteKey=null; render(); window.scrollTo(0,0);
   } else if(t.id==='r-filter'){
     repFilter=t.value; render();
+  } else if(t.id==='s-irs'){
+    var ipv=t.value.trim()===''?35:num(t.value); state.settings.irsPct=(ipv>=0&&ipv<=100)?round2(ipv):35; changed(); render();
   } else if(t.id==='s-cap'){
     state.settings.capacity=Math.min(7,Math.max(0.5,round2(num(t.value))||5)); changed(); render();
   } else if(t.id && t.id.indexOf('rs-')===0){
