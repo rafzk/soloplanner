@@ -565,7 +565,7 @@ function applyData(d){
   state.entries=mapVals(d.entries,function(v){ v=num0(v); return v>0?v:undefined; });
   state.notes=mapVals(d.notes,function(v){ return (typeof v==='string' || typeof v==='number') && String(v).trim() ? String(v) : undefined; });
   state.payments=mapVals(d.payments,function(v){ if(!v || typeof v!=='object') return undefined; var x=num0(v.amount); return Object.assign({},v,{ amount:x>0?x:0, date:okDate(v.date)?v.date:'' }); });
-  state.invoices=mapVals(d.invoices,function(v){ if(!v || typeof v!=='object') return undefined; var o=Object.assign({},v,{ no:v.no==null?'':String(v.no), sent:okDate(v.sent)?v.sent:'', atNo:v.atNo==null?'':String(v.atNo).slice(0,60), atDate:okDate(v.atDate)?v.atDate:'' }); if(typeof o.file!=='string' || !o.file) delete o.file; return o; });
+  state.invoices=mapVals(d.invoices,function(v){ if(!v || typeof v!=='object') return undefined; var o=Object.assign({},v,{ no:v.no==null?'':String(v.no), sent:okDate(v.sent)?v.sent:'', atNo:v.atNo==null?'':String(v.atNo).slice(0,60), atDate:okDate(v.atDate)?v.atDate:'' }); if(typeof o.file!=='string' || !o.file) delete o.file; if(typeof o.atFile!=='string' || !o.atFile || o.atFile.length>240 || /(^|\/)\.\.?(\/|$)|^\/|\\/.test(o.atFile)) delete o.atFile; return o; });
   state.timeoff=cleanTimeoff(d.timeoff);
   var st=Object.assign({},DEFAULTS,plainObj(d.settings));
   try{ Intl.getCanonicalLocales(st.locale); new Intl.NumberFormat(st.locale); }catch(e){ st.locale=DEFAULTS.locale; }
@@ -617,7 +617,7 @@ async function flush(force){
 }
 /* Invoice files: copied into a folder you choose, organised as Year / Month / InvoiceNo_Client_YYYY-MM.pdf */
 var supportsDir = !!window.showDirectoryPicker;
-var invDir = null, pendingInv = null;
+var invDir = null, pendingInv = null, pendingKind = 'internal';
 var safeName = function(s){ return String(s).trim().replace(/[\\\/:*?"<>|]+/g,'').replace(/\s+/g,'-').replace(/-{2,}/g,'-').replace(/^-|-$/g,''); };
 async function pickInvDir(){
   try{ var h=await window.showDirectoryPicker({ mode:'readwrite' }); invDir=h; try{ await idbSet('invdir',h); }catch(e){} return true; }
@@ -672,6 +672,29 @@ async function attachInvoice(key,f){
     else await write();
   }catch(e){ toast('Could not save the invoice file.'); }
 }
+/* The invoice issued on the AT portal goes in the same Year/Month folder, under its original file name (only characters a file system rejects are removed) */
+async function attachATInvoice(key,f){
+  var p=key.split('|'), ym=p[1], inv=state.invoices[key] || (state.invoices[key]={ no:'', sent:'' });
+  var name=String(f.name||'').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g,'').replace(/^\.+/,'').trim().slice(0,180);
+  if(!name){ toast('That file name cannot be used. Rename the file and try again.'); return; }
+  var parts=[ym.slice(0,4), ym.slice(5,7)], path=parts.join('/')+'/'+name;
+  if(inv.file===path){ toast('That name is already used by the internal invoice of this month. Rename the AT file and try again.'); return; }
+  try{
+    var dir=invDir, i;
+    for(i=0;i<parts.length;i++) dir=await dir.getDirectoryHandle(parts[i],{create:true});
+    var exists=false; try{ await dir.getFileHandle(name); exists=true; }catch(e){}
+    var write=async function(){
+      var h=await dir.getFileHandle(name,{create:true}), w=await h.createWritable();
+      await w.write(f); await w.close();
+      var prev=inv.atFile;
+      inv.atFile=path; state.invoices[key]=inv;
+      if(prev && prev!==path && prev!==inv.file){ try{ var o2=await invDirOf(prev); await o2.dir.removeEntry(o2.name); }catch(e){} } /* the earlier AT copy is replaced */
+      changed(); render(); toast('Saved '+path);
+    };
+    if(exists) askConfirm('Replace the existing file?', name+' already exists in '+parts.join('/')+'.', 'Replace', function(){ write().catch(function(){ toast('Could not save the file.'); }); });
+    else await write();
+  }catch(e){ toast('Could not save the AT invoice file.'); }
+}
 /* Opens any file stored in the folder (an invoice or a client document) from its relative path */
 async function openStored(path){
   if(!path) return;
@@ -686,6 +709,7 @@ async function openStored(path){
   }catch(e){ toast('File not found in the folder: '+path); }
 }
 function openInvoice(key){ var inv=state.invoices[key]; if(inv && inv.file) return openStored(inv.file); }
+function openATInvoice(key){ var inv=state.invoices[key]; if(inv && inv.atFile) return openStored(inv.atFile); }
 /* Client documents (contract, amendment, SOW, other) are copied to Contracts/Client_Type_YYYY-MM-DD.ext inside the same folder */
 var docClient = null;
 function openDocDialog(id){
@@ -1255,7 +1279,7 @@ function renderIncome(){
       var st=statusOf(s), key=a.id+'|'+ym, sugg=focusOn()?'':suggestInvoiceNo(ym), sym=({GBP:'£',EUR:'€',USD:'$'}[a.currency]||esc(a.currency));
       addTo(tot,a.currency,s.F); totD+=s.Fd;
       var canFull = s.L>0.004 && s.R<s.L-0.005;
-      var hasNo=!!(s.inv && s.inv.no), hasFile=!!(s.inv && s.inv.file), offer=!hasNo && sugg;
+      var hasNo=!!(s.inv && s.inv.no), hasFile=!!(s.inv && s.inv.file), hasAT=!!(s.inv && s.inv.atFile), offer=!hasNo && sugg;
       var billable = s.L>0.004 || s.R>0.004;
       /* One compact cell: number (with the suggestion shown inside it, Enter accepts) + attach / open icon, then the sent date */
       var invCell = s.L>0.004
@@ -1264,9 +1288,13 @@ function renderIncome(){
               ? '<button class="ibtn" data-invopen="'+key+'" title="Open invoice file ('+esc(s.inv.file)+')" aria-label="Open invoice file">'+ICON_FILE+'</button>'
               : (supportsDir ? '<button class="ibtn" data-invattach="'+key+'" title="Attach the invoice file" aria-label="Attach the invoice file">'+ICON_CLIP+'</button>' : ''))+'</span>'+
           '<small><span class="atl"></span> <input class="dt" type="date" data-invsent="'+key+'" value="'+esc(s.inv?s.inv.sent:'')+'" aria-label="Invoice sent date for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
-          '<small title="Issued on the Portal das Finanças (AT)"><span class="atl">AT</span> <input class="inv at" data-atno="'+key+'" value="'+esc(s.inv&&s.inv.atNo?s.inv.atNo:'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
+          '<small title="Issued on the Portal das Finanças (AT)"><span class="atl">AT</span> <input class="inv at" data-atno="'+key+'" value="'+esc(s.inv&&s.inv.atNo?s.inv.atNo:'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'">'+
+            (hasAT
+              ? '<button class="ibtn" data-atopen="'+key+'" title="Open AT invoice file ('+esc(s.inv.atFile)+')" aria-label="Open AT invoice file">'+ICON_FILE+'</button>'
+              : (supportsDir ? '<button class="ibtn" data-atattach="'+key+'" title="Attach the AT invoice file" aria-label="Attach the AT invoice file">'+ICON_CLIP+'</button>' : ''))+'</small>'+
           '<small><span class="atl"></span> <input class="dt" type="date" data-atdate="'+key+'" value="'+esc(s.inv&&s.inv.atDate?s.inv.atDate:'')+'" aria-label="Date issued on AT for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
-          (hasFile ? '<small><button class="hlink under" data-invdetach="'+key+'">Remove link</button></small>' : '')
+          (hasFile ? '<small><button class="hlink under" data-invdetach="'+key+'">Remove link</button></small>' : '')+
+          (hasAT ? '<small><button class="hlink under" data-atdetach="'+key+'">Remove AT link</button></small>' : '')
         : '—';
       rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td>'+
         '<td class="num">'+(s.qty?round2(s.qty)+' '+unit(a):'—')+'<small>'+[inDays(a,s.qty),(s.L?money(s.L,a.currency):'')].filter(Boolean).join(' · ')+'</small></td>'+
@@ -1912,8 +1940,21 @@ document.addEventListener('click', function(e){
     (async function(){
       if(!invDir){ if(await pickInvDir()){ render(); toast('Invoice folder set. Select Attach invoice again.'); } return; }
       if(!(await invDirReady())){ toast('Allow access to the invoice folder to continue.'); return; }
-      pendingInv=iak; var fi=$('#invfile'); fi.value=''; fi.click();
+      pendingInv=iak; pendingKind='internal'; var fi=$('#invfile'); fi.value=''; fi.click();
     })();
+  }
+  else if(t.hasAttribute('data-atattach')){
+    var aak=t.getAttribute('data-atattach');
+    (async function(){
+      if(!invDir){ if(await pickInvDir()){ render(); toast('Invoice folder set. Select Attach AT invoice again.'); } return; }
+      if(!(await invDirReady())){ toast('Allow access to the invoice folder to continue.'); return; }
+      pendingInv=aak; pendingKind='at'; var fi=$('#invfile'); fi.value=''; fi.click();
+    })();
+  }
+  else if(t.hasAttribute('data-atopen')){ openATInvoice(t.getAttribute('data-atopen')); }
+  else if(t.hasAttribute('data-atdetach')){
+    var adk=t.getAttribute('data-atdetach'), snapA=snapshot();
+    if(state.invoices[adk]){ delete state.invoices[adk].atFile; changed(); render(); toast('Link removed. The file itself was not deleted.', snapA); }
   }
   else if(t.hasAttribute('data-invopen')){ openInvoice(t.getAttribute('data-invopen')); }
   else if(t.hasAttribute('data-docadd')){
@@ -1995,7 +2036,7 @@ document.addEventListener('change', function(e){
     else if(t.hasAttribute('data-invsent')) ci.sent=t.value;
     else if(t.hasAttribute('data-atno')) ci.atNo=t.value.trim().slice(0,60);
     else ci.atDate=t.value;
-    if(!ci.no && !ci.sent && !ci.file && !ci.atNo && !ci.atDate) delete state.invoices[ik]; else state.invoices[ik]=ci;
+    if(!ci.no && !ci.sent && !ci.file && !ci.atFile && !ci.atNo && !ci.atDate) delete state.invoices[ik]; else state.invoices[ik]=ci;
     changed();
     if(t.hasAttribute('data-invno') && state.invoices[ik] && state.invoices[ik].file) renameInvoiceFile(ik);
     if(t.hasAttribute('data-invsent')) renderKeepFocus(); /* the invoice number needs no redraw, so a click on the next button is not lost */
@@ -2039,7 +2080,7 @@ document.addEventListener('change', function(e){
 document.addEventListener('change', function(e){
   var t=e.target; if(t.id!=='invfile' || !t.files || !t.files[0] || !pendingInv) return;
   var f=t.files[0], key=pendingInv; pendingInv=null; t.value='';
-  attachInvoice(key,f);
+  if(pendingKind==='at') attachATInvoice(key,f); else attachInvoice(key,f);
 });
 
 document.addEventListener('change', function(e){
