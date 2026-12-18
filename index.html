@@ -1342,7 +1342,22 @@ function reportData(){
     var p=state.payments[k], s=per[k.split('|')[0]];
     if(s && p.date && p.date>=f && p.date<=t){ s.received+=p.amount; (s.paidFor=s.paidFor||[]).push(k.split('|')[1]); (s.pays=s.pays||[]).push({ date:p.date, amount:p.amount }); }
   });
+  Object.keys(state.invoices).forEach(function(k){
+    var iv=state.invoices[k], pp=k.split('|'), s=per[pp[0]];
+    if(!s || !iv || pp[1]<f.slice(0,7) || pp[1]>t.slice(0,7) || !(iv.no || iv.atNo || iv.atDate)) return;
+    (s.invs=s.invs||[]).push({ ym:pp[1], no:iv.no||'', sent:iv.sent||'', atNo:iv.atNo||'', atDate:iv.atDate||'' });
+  });
   return { P:P, f:f, t:t, as:as, per:per, lines:lines, work:work, workSoFar:soFar, off:offN };
+}
+/* Internal and AT invoice numbers for the invoices whose month falls in the period: one value per invoice, with its month (or AT date) underneath. */
+function invsSorted(s){ return (s.invs||[]).slice().sort(function(x,y){ return x.ym<y.ym?-1:(x.ym>y.ym?1:0); }); }
+function invInternalHTML(s){
+  var l=invsSorted(s).filter(function(x){ return x.no; });
+  return l.length ? l.map(function(x){ return esc(x.no)+'<small>'+esc(monthLabel(x.ym))+'</small>'; }).join('') : '—';
+}
+function invATHTML(s){
+  var l=invsSorted(s).filter(function(x){ return x.atNo || x.atDate; });
+  return l.length ? l.map(function(x){ return (x.atNo?esc(x.atNo):'—')+'<small>'+(x.atDate?esc(fmtDayY(parse(x.atDate))):esc(monthLabel(x.ym)))+'</small>'; }).join('') : '—';
 }
 /* The date(s) a payment was received, shown under the amount: one date, or one line per payment when there are several. */
 function recDatesHTML(a,s){
@@ -1431,10 +1446,10 @@ function renderReports(){
     var s=R.per[a.id];
     rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'<small>'+subLabel(a)+'</small></td>'+
       '<td class="num">'+(s.qty?r1(round2(s.qty))+' '+unit(a)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s))+'</td><td class="num">'+(s.qty?r1(round2(s.deq))+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'deq'))+'</td><td class="num">'+r1(round2(s.planned))+'</td>'+
-      '<td class="num">'+(s.qty?money(s.earned,a.currency)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'earned'))+'</td><td class="num">'+(s.received?money(s.received,a.currency)+recDatesHTML(a,s):'—')+'</td><td class="l">'+paidForText(a,s)+'</td></tr>';
+      '<td class="num">'+(s.qty?money(s.earned,a.currency)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'earned'))+'</td><td class="num">'+(s.received?money(s.received,a.currency)+recDatesHTML(a,s):'—')+'</td><td class="l">'+paidForText(a,s)+'</td><td class="l">'+invInternalHTML(s)+'</td><td class="l">'+invATHTML(s)+'</td></tr>';
   });
-  rows+='<tr class="rtot"><td>Total</td><td></td><td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+r1(round2(tot.planned))+'</td><td class="num">'+curText(earned)+'</td><td class="num">'+curText(received)+'</td><td></td></tr>';
-  h+='<section class="rsec"><h3>By client</h3><div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Days</th><th>Planned days</th><th>Earned</th><th>Received</th><th class="l">Paid for</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+  rows+='<tr class="rtot"><td>Total</td><td></td><td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+r1(round2(tot.planned))+'</td><td class="num">'+curText(earned)+'</td><td class="num">'+curText(received)+'</td><td></td><td></td><td></td></tr>';
+  h+='<section class="rsec"><h3>By client</h3><div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Days</th><th>Planned days</th><th>Earned</th><th>Received</th><th class="l">Paid for</th><th class="l">Internal invoice</th><th class="l">AT invoice</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
   if(worked.length){
     var br='';
     subs.forEach(function(sp){
@@ -1465,10 +1480,10 @@ function exportReportCSV(){
   var fname = repF()==='all' ? 'All' : byId(repF()).name;
   row(['Solo Planner report', R.P.label]); row(['From', R.f]); row(['To', R.t]); row(['Clients', fname]); row(['Working days (Mon-Fri)', R.work]); row([]);
   row(['Summary']);
-  row(['Client','Role','Description','Billing','Rate','Currency','Logged','Unit','Day equivalent','Hours','Planned days','Earned','Received','Received on','Paid for']);
+  row(['Client','Role','Description','Billing','Rate','Currency','Logged','Unit','Day equivalent','Hours','Planned days','Earned','Received','Received on','Paid for','Internal invoice no.','AT invoice no.','AT issue date']);
   R.as.forEach(function(a){
     var s=R.per[a.id]; if(!(s.qty || s.planned>0.004 || s.received)) return;
-    row([a.name, a.role||'', a.description||'', a.rateType==='day'?'Day rate':'Hourly', a.rate, a.currency, round2(s.qty), unitWord(a), round2(s.deq), round2(s.hours), round2(s.planned), round2(s.earned), round2(s.received), (s.pays||[]).map(function(x){ return x.date; }).sort().join('; '), (s.paidFor||[]).map(monthLabel).join('; ')]);
+    row([a.name, a.role||'', a.description||'', a.rateType==='day'?'Day rate':'Hourly', a.rate, a.currency, round2(s.qty), unitWord(a), round2(s.deq), round2(s.hours), round2(s.planned), round2(s.earned), round2(s.received), (s.pays||[]).map(function(x){ return x.date; }).sort().join('; '), (s.paidFor||[]).map(monthLabel).join('; '), invsSorted(s).map(function(x){ return x.no; }).filter(Boolean).join('; '), invsSorted(s).map(function(x){ return x.atNo; }).filter(Boolean).join('; '), invsSorted(s).map(function(x){ return x.atDate; }).filter(Boolean).join('; ')]);
   });
   row([]); row(['Detail']);
   row(['Date','Weekday','Client','Quantity','Unit','Day equivalent','Hours','Rate','Currency','Amount','Note']);
