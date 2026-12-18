@@ -170,7 +170,7 @@ input.amt{width:112px;text-align:right;font-family:var(--font-num);padding-left:
 input.inv{width:100px;text-align:left}
 input.dt{width:136px}
 input.inv.at{width:136px}
-.atl{display:inline-block;min-width:22px;font-weight:600;color:var(--muted)}
+.atl{display:inline-block;min-width:52px;text-align:right;font-size:11px;font-weight:600;color:var(--muted)}
 input.inv[data-sugg]::placeholder{color:var(--accent);opacity:.9}
 .amtwrap{position:relative;display:inline-block}
 .amtwrap .cur{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px;pointer-events:none}
@@ -1256,11 +1256,11 @@ function renderIncome(){
       var billable = s.L>0.004 || s.R>0.004;
       /* One compact cell: number (with the suggestion shown inside it, Enter accepts) + attach / open icon, then the sent date */
       var invCell = s.L>0.004
-        ? '<span class="invc"><input class="inv" data-invno="'+key+'"'+(offer?' data-sugg="'+esc(sugg)+'"':'')+' value="'+esc(hasNo?s.inv.no:'')+'" placeholder="'+esc(offer?sugg:'Invoice no.')+'"'+(offer?' title="Suggested: '+esc(sugg)+'. Press Enter to use it."':'')+' aria-label="Invoice number for '+esc(a.name)+', '+monthLabel(ym)+(offer?'. Suggested '+esc(sugg)+', press Enter to use it':'')+'">'+
+        ? '<span class="invc"><span class="atl" title="Your own invoice number">Internal</span><input class="inv" data-invno="'+key+'"'+(offer?' data-sugg="'+esc(sugg)+'"':'')+' value="'+esc(hasNo?s.inv.no:'')+'" placeholder="'+esc(offer?sugg:'Invoice no.')+'"'+(offer?' title="Suggested: '+esc(sugg)+'. Press Enter to use it."':'')+' aria-label="Invoice number for '+esc(a.name)+', '+monthLabel(ym)+(offer?'. Suggested '+esc(sugg)+', press Enter to use it':'')+'">'+
             (hasFile
               ? '<button class="ibtn" data-invopen="'+key+'" title="Open invoice file ('+esc(s.inv.file)+')" aria-label="Open invoice file">'+ICON_FILE+'</button>'
               : (supportsDir ? '<button class="ibtn" data-invattach="'+key+'" title="Attach the invoice file" aria-label="Attach the invoice file">'+ICON_CLIP+'</button>' : ''))+'</span>'+
-          '<small><input class="dt" type="date" data-invsent="'+key+'" value="'+esc(s.inv?s.inv.sent:'')+'" aria-label="Invoice sent date for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
+          '<small><span class="atl"></span> <input class="dt" type="date" data-invsent="'+key+'" value="'+esc(s.inv?s.inv.sent:'')+'" aria-label="Invoice sent date for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
           '<small title="Issued on the Portal das Finanças (AT)"><span class="atl">AT</span> <input class="inv at" data-atno="'+key+'" value="'+esc(s.inv&&s.inv.atNo?s.inv.atNo:'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
           '<small><span class="atl"></span> <input class="dt" type="date" data-atdate="'+key+'" value="'+esc(s.inv&&s.inv.atDate?s.inv.atDate:'')+'" aria-label="Date issued on AT for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
           (hasFile ? '<small><button class="hlink under" data-invdetach="'+key+'">Remove link</button></small>' : '')
