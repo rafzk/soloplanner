@@ -112,6 +112,7 @@ The list shows each client in three lines (Work, Contract, Progress) with a stat
 Everything that is not a client.
 
 - **General:** working days per week (capacity, between 0.5 and 7), date and number format (UK, US, Portuguese for Portugal or Brazil, Spanish, French, German), and "Show weekends in Today and Timesheet" (the Timesheet has the same switch). Weeks always start on Monday.
+- **Time off:** leave, out of office, public holidays and sick days (see "Time off" below). Add a period with a type, first and last day and an optional note; remove it with Undo available.
 - **Invoice folder (Chrome / Edge):** the folder where attached invoices are copied, organised as `Year/Month/InvoiceNo_Client_YYYY-MM.pdf`, for example `2026/10/2026-INV001_Acme-Analytics_2026-10.pdf`. Year and month are the month the invoice covers. The invoice number is required (it is part of the file name) and should be exactly the number printed on the invoice. If the file already exists you are asked before replacing it. If you change the invoice number later, the file is **renamed automatically** (the old name is removed); if the new name is already taken, or the file was moved, the app tells you and leaves things as they are. Attaching a new file to the same invoice replaces the earlier copy. Renaming a client does not rename files that already exist. "Remove link" only removes the link, never the file. The folder is chosen per browser; the data file stores only the relative path, so a folder synced by OneDrive works on every device. The browser may ask you to allow access again from time to time.
 - **Rate calculator (optional):** works out your hourly rate for an engagement from its length and the hours you work a week. Nothing is built in: you enter your own figures, and they are saved in the data file. Pick the length tier and the hours per week and it shows the hourly rate, about how much that is a week, and how the rate is made up (base, length, fewer hours). Hours between the 8-hour steps are charged pro rata. To set it up, fill in the currency, the base hourly rate (for a full engagement), the hours per week in a full engagement (up to 80), the amount added per hour for every 8 hours a week fewer, an optional note and any number of length tiers (a label and the amount each adds per hour; with no tiers only the base rate is used). Removing a tier can be undone. With no base rate the calculator stays off.
 - **Data file:** switch file, export a copy, import.
@@ -134,6 +135,20 @@ Limits, so you do not rely on it more than you should:
 - Choose the client **before** you start sharing: the menu lists every client name while it is open. Once one is selected the menu is replaced by the chip, so the other names are not on screen.
 - The data file name is replaced by "data file" in the status pill and in warnings while one client is shown. The browser tab title ("Solo Planner") and address bar do not show client names.
 - If the file changes on another device, the selection stays; if the selected client no longer exists, the app goes back to All clients.
+
+## Time off
+
+Add leave, out of office, public holidays or sick days in **Settings › Time off**. A period applies to **every client** and is saved in the data file.
+
+On a day off (Monday to Friday):
+- **Plan and forecast:** the planned days for that day are 0. The rest of the week keeps its share, so one day off in a 5-day week leaves 4 planned days, and a week that is entirely off plans 0. The Income forecast, the monthly planned days and a total-pot contract cap all follow.
+- **Capacity:** the Planner's capacity and "Free days" shrink by the same share (a week fully off has capacity 0).
+- **Utilisation:** days off are left out of the working days in Reports, and the report says how many were excluded.
+- **Time you log on a day off still counts** as logged and earned. Only the plan changes.
+
+Where you see it: a banner on **Today** when today is a day off (otherwise the next period coming up), an "OFF" tag and a striped column on Today and the Timesheet, and "N off" under the week or month in the Planner. The raw number you typed in a Planner week is kept; the totals row shows the plan after time off.
+
+Not covered: a different time off per client, half days, and country holiday calendars. Enter public holidays yourself.
 
 ## Plan vs contract days
 

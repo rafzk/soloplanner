@@ -44,6 +44,12 @@ button,input,select,textarea{font:inherit;color:inherit}
 header.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:18px 0 10px}
 header.top h1{font-size:18px;letter-spacing:.01em}
 .hdate{font-size:13px;color:var(--muted)}
+.offtag{display:inline-block;font-size:10px;font-weight:700;color:var(--warn);text-transform:uppercase;letter-spacing:.03em}
+.grid th.off,.grid td.off{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--warn) 14%,transparent) 6px 12px)}
+.card.off{border-left:4px solid var(--warn);margin-bottom:16px}
+.offnext{margin:0 0 14px}
+.tolist{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.tolist li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--surface)}
 .focusbox{display:inline-flex;align-items:center;gap:8px;font-size:13px}
 .fsel{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .fsel select{max-width:230px}
@@ -395,7 +401,7 @@ function setMasked(on){ masked=on; if(on) LS.set('solo-planner-mask','1'); else 
 
 /* ---------- state ---------- */
 var DEFAULTS = { capacity:5, hideWeekends:false, locale:'en-GB' };
-var state = { v:1, assignments:[], plan:{}, entries:{}, payments:{}, notes:{}, invoices:{}, settings:Object.assign({},DEFAULTS) };
+var state = { v:1, assignments:[], plan:{}, entries:{}, payments:{}, notes:{}, invoices:{}, timeoff:[], settings:Object.assign({},DEFAULTS) };
 var LOC = function(){ return state.settings.locale || 'en-GB'; };
 var CAP = function(){ var c=state.settings.capacity; return c>0 ? c : 5; };
 var byId = function(id){ return state.assignments.filter(function(x){ return x.id===id; })[0]; };
@@ -453,7 +459,7 @@ var loaded = false;
 
 /* ---------- undo toast ---------- */
 var toastTimer = null, undoSnap = null;
-function snapshot(){ return JSON.stringify({ assignments:state.assignments, plan:state.plan, entries:state.entries, payments:state.payments, notes:state.notes, invoices:state.invoices, settings:state.settings }); }
+function snapshot(){ return JSON.stringify({ assignments:state.assignments, plan:state.plan, entries:state.entries, payments:state.payments, notes:state.notes, invoices:state.invoices, timeoff:state.timeoff, settings:state.settings }); }
 function hideToast(){ var el=$('#toast'); el.hidden=true; undoSnap=null; clearTimeout(toastTimer); }
 function toast(msg, snap){
   var el=$('#toast'); undoSnap=snap||null;
@@ -558,6 +564,7 @@ function applyData(d){
   state.notes=mapVals(d.notes,function(v){ return (typeof v==='string' || typeof v==='number') && String(v).trim() ? String(v) : undefined; });
   state.payments=mapVals(d.payments,function(v){ if(!v || typeof v!=='object') return undefined; var x=num0(v.amount); return Object.assign({},v,{ amount:x>0?x:0, date:okDate(v.date)?v.date:'' }); });
   state.invoices=mapVals(d.invoices,function(v){ if(!v || typeof v!=='object') return undefined; var o=Object.assign({},v,{ no:v.no==null?'':String(v.no), sent:okDate(v.sent)?v.sent:'', atNo:v.atNo==null?'':String(v.atNo).slice(0,60), atDate:okDate(v.atDate)?v.atDate:'' }); if(typeof o.file!=='string' || !o.file) delete o.file; return o; });
+  state.timeoff=cleanTimeoff(d.timeoff);
   var st=Object.assign({},DEFAULTS,plainObj(d.settings));
   try{ Intl.getCanonicalLocales(st.locale); new Intl.NumberFormat(st.locale); }catch(e){ st.locale=DEFAULTS.locale; }
   if(typeof st.locale!=='string') st.locale=DEFAULTS.locale;
@@ -751,9 +758,36 @@ var defaultWeek = function(a,w){ return weekOverlaps(a,w) ? a.perWeek : 0; };
 var plannedDays = function(a,w){ var k=a.id+'|'+w; return (k in state.plan) ? state.plan[k] : defaultWeek(a,w); };
 var planVal = function(a,w){ var k=a.id+'|'+w, v=plannedDays(a,w); return (k in state.plan && v===0) ? '0' : fmtN(v); };
 var dayValue = function(a){ return a.rateType==='day' ? a.rate : a.rate*a.hoursPerDay; };
+/* Time off (leave, out of office, public holidays, sick days). It is global, so it applies to every client.
+   Working days inside it are taken out of the plan, the forecast, the Planner capacity and the Reports utilisation.
+   Arrays are always replaced, never edited in place, so the lookup below can be cached by reference. */
+var TO_TYPES=[['leave','Leave'],['ooo','Out of office'],['holiday','Public holiday'],['sick','Sick']];
+function toLabel(t){ var r=TO_TYPES.filter(function(x){ return x[0]===t; })[0]; return r?r[1]:'Leave'; }
+var offCache={ ref:null, map:{} };
+function offMap(){
+  if(offCache.ref===state.timeoff) return offCache.map;
+  var m={};
+  (state.timeoff||[]).forEach(function(o){ var d=parse(o.start), e=parse(o.end), n=0; while(d<=e && n<800){ var k=iso(d); if(!m[k]) m[k]=o; d=addDays(d,1); n++; } });
+  offCache={ ref:state.timeoff, map:m }; return m;
+}
+function offOn(dISO){ return offMap()[dISO]||null; }
+function isOff(dISO){ return !!offMap()[dISO]; }
+function offInWeek(w){ var n=0,i; for(i=0;i<5;i++) if(isOff(iso(addDays(parse(w),i)))) n++; return n; }
+function offInMonth(ym){ var n=monthEndDate(ym).getDate(), c=0, i, g; for(i=1;i<=n;i++){ var d=ym+'-'+pad(i); g=parse(d).getDay(); if(g>0 && g<6 && isOff(d)) c++; } return c; }
+function wdBetween(a,b){ var n=0, d=parse(a), e=parse(b), g; while(d<=e && n<2000){ g=d.getDay(); if(g>0&&g<6) n++; d=addDays(d,1); } return n; }
+function weekCap(w){ return CAP()*(5-offInWeek(w))/5; }
+function offTag(n){ return n ? '<br><span class="offtag">'+n+' off</span>' : ''; }
+function cleanTimeoff(list){
+  var seen={}, ok=function(x){ return typeof x==='string' && /^\d{4}-\d{2}-\d{2}$/.test(x); };
+  if(!Array.isArray(list)) return [];
+  return list.filter(function(o){ return o && typeof o==='object' && ok(o.start); }).slice(0,300).map(function(o,i){
+    var id=String(o.id==null?'':o.id).replace(/[^A-Za-z0-9_-]/g,'')||('t'+i); while(seen[id]) id+='x'; seen[id]=1;
+    return { id:id, start:o.start, end:(ok(o.end)&&o.end>=o.start)?o.end:o.start, type:TO_TYPES.some(function(x){ return x[0]===o.type; })?o.type:'leave', note:String(o.note==null?'':o.note).slice(0,120) };
+  });
+}
 function plannedOnDate(a,dISO){
   var d=parse(dISO), dow=(d.getDay()+6)%7;
-  if(dow>4) return 0;
+  if(dow>4 || isOff(dISO)) return 0;
   var w=iso(monday(d)), days=plannedDays(a,w);
   if(!days) return 0;
   var n=0, i;
@@ -761,6 +795,8 @@ function plannedOnDate(a,dISO){
   if(n===0){ n=5; } else if(!inRange(a,dISO)){ return 0; }
   return days/n;
 }
+/* Planned days for the week after time off is taken out (equals the plan when there is none). */
+function weekPlanned(a,w){ var t=0,i; for(i=0;i<5;i++) t+=plannedOnDate(a,iso(addDays(parse(w),i))); return t; }
 var r1 = function(v){ return String(Math.round(v*100)/100); };
 var f1 = function(v){ return String(Math.round(v*10)/10); }; /* one decimal, for the small "used" figures */
 function dayEq(a,q){ return a.rateType==='day' ? q : q/a.hoursPerDay; }
@@ -882,6 +918,12 @@ function checklistHTML(){
   return '<section class="card check"><div class="bar" style="margin:0"><h3>Getting started · '+n+' of '+steps.length+'</h3><button class="btn small" data-act="cl-dismiss">Dismiss</button></div><ul>'+
     steps.map(function(s){ return '<li class="'+(s[1]?'done':'')+'"><span aria-hidden="true">'+(s[1]?'✓':'○')+'</span>'+(s[1]?esc(s[0]):'<a href="'+s[2]+'">'+esc(s[0])+'</a>')+'</li>'; }).join('')+'</ul></section>';
 }
+function timeoffBanner(){
+  var td=offOn(todayISO);
+  if(td) return '<section class="card off" role="status"><strong>'+esc(toLabel(td.type))+'</strong> · today is a day off, until '+fmtDayY(parse(td.end))+(!focusOn() && td.note?' · '+esc(td.note):'')+(focusOn()?'':' <a href="#settings">Manage time off</a>')+'</section>';
+  var nx=(state.timeoff||[]).filter(function(o){ return o.start>todayISO; }).sort(function(x,y){ return x.start<y.start?-1:1; })[0];
+  return nx ? '<p class="hint offnext">Next time off: <strong>'+esc(toLabel(nx.type))+'</strong>, '+fmtDay(parse(nx.start))+(nx.end!==nx.start?' to '+fmtDayY(parse(nx.end)):'')+'.</p>' : '';
+}
 function todayCard(a){
   var key=a.id+'|'+todayISO, q=state.entries[key]||0, isDay=a.rateType==='day';
   var pl=plannedOnDate(a,todayISO); if(!isDay) pl=pl*a.hoursPerDay; pl=Math.round(pl*2)/2;
@@ -908,21 +950,21 @@ function renderToday(){
   var vis=days.filter(showDay);
   var runToday=shown().filter(function(a){ return inRange(a,todayISO); });
   var runWeek=shown().filter(function(a){ return weekOverlaps(a,wkISO); });
-  var h='<div class="bar"><h2>Today</h2><span class="hint" style="margin:0">'+fmtDow(today)+' '+fmtDayY(today)+'</span></div>'+checklistHTML();
+  var h='<div class="bar"><h2>Today</h2><span class="hint" style="margin:0">'+fmtDow(today)+' '+fmtDayY(today)+'</span></div>'+timeoffBanner()+checklistHTML();
   if(!runToday.length) h+='<div class="card" style="margin-bottom:22px">No client runs today. You can still log time for this week below, or open the Clients tab to change dates.</div>';
   else h+='<div class="tcards">'+runToday.map(todayCard).join('')+'</div>';
   if(!runWeek.length) return h;
   h+='<h3 style="margin-bottom:8px">This week</h3><p class="hint" style="margin-top:0">Tap a day to cycle full day, half day, none. Open the Timesheet for other weeks and months.</p>'+
     '<div class="scroll"><table class="grid"><thead><tr><th class="sticky">Client</th>'+
-    vis.map(function(d){ return '<th class="'+(iso(d)===todayISO?'now':'')+'">'+fmtDow(d)+'<br>'+d.getDate()+'</th>'; }).join('')+'<th>Logged / plan</th></tr></thead><tbody>';
+    vis.map(function(d){ return '<th class="'+(iso(d)===todayISO?'now':'')+(isOff(iso(d))?' off':'')+'">'+fmtDow(d)+'<br>'+d.getDate()+(isOff(iso(d))?'<br><span class="offtag">off</span>':'')+'</th>'; }).join('')+'<th>Logged / plan</th></tr></thead><tbody>';
   runWeek.forEach(function(a){
     h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small><button class="hlink under" data-tfillweek="'+a.id+'">Fill week from plan</button></small></th>'+
       vis.map(function(d){
-        var dI=iso(d), q=state.entries[a.id+'|'+dI]||0, cls=(dI===todayISO?'now':'');
+        var dI=iso(d), q=state.entries[a.id+'|'+dI]||0, cls=(dI===todayISO?'now':'')+(isOff(dI)?' off':'');
         if(a.rateType==='day') return '<td class="'+cls+'"><button class="dbtn'+(q>=1?' full':(q?' on':''))+'" data-cycle="'+a.id+'|'+dI+'" aria-label="'+esc(a.name)+', '+fmtDow(d)+' '+d.getDate()+': '+(q?dayWord(q):'nothing logged')+'. Tap to change.">'+(q===0.5?'½':(q?fmtN(q):'–'))+'</button></td>';
         return '<td class="'+cls+'"><input class="cell" inputmode="decimal" data-entry="'+a.id+'|'+dI+'" value="'+fmtN(q)+'" aria-label="'+esc(a.name)+', '+dI+', hours worked"></td>';
       }).join('')+
-      '<td class="num">'+r1(usedDays(a,wkISO))+' / '+r1(plannedDays(a,wkISO))+' d</td></tr>';
+      '<td class="num">'+r1(usedDays(a,wkISO))+' / '+r1(weekPlanned(a,wkISO))+' d</td></tr>';
   });
   h+='</tbody></table></div>';
   return h;
@@ -947,14 +989,14 @@ function plannerNote(pc){
 }
 function renderPlannerMonths(){
   var months=[], i; for(i=0;i<12;i++) months.push(shiftMonth(plMonthStart,i));
-  var cur=ymOf(today), caps=months.map(function(m){ return workdaysIn(m)*CAP()/5; }), tots=months.map(function(){ return 0; }), usedTots=months.map(function(){ return 0; });
+  var cur=ymOf(today), caps=months.map(function(m){ return (workdaysIn(m)-offInMonth(m))*CAP()/5; }), tots=months.map(function(){ return 0; }), usedTots=months.map(function(){ return 0; });
   var h='<div class="bar"><h2>Planner</h2></div>'+
     '<div class="toolbar">'+seg([['p-mode-week','Week'],['p-mode-month','Month']],'p-mode-month')+
     navGroup('p-prev','p-next','<span class="lbl">'+shortMonth(months[0])+' – '+shortMonth(months[11])+'</span>','Back 3 months','Forward 3 months')+
     '<button class="btn" data-act="p-today">Today</button></div>'+
     '<p class="hint">Planned days per month, worked out from the weekly plan. Capacity is your working days per week ('+r1(CAP())+') across the weekdays in the month. The small number under each month is the days already logged in the Timesheet (▲ means more than planned). To change the plan, use “Open weeks” under a month, or select any month.</p>'+legendHTML()+
     '<div class="scroll"><table class="grid"><thead><tr><th class="sticky">Month</th>'+
-    months.map(function(ym){ return '<th class="'+(ym===cur?'now':'')+'"><button class="hlink under" data-pmonth="'+ym+'" title="Open the weeks of '+monthLabel(ym)+'">'+shortMonth(ym)+'</button></th>'; }).join('')+'</tr></thead><tbody>';
+    months.map(function(ym){ return '<th class="'+(ym===cur?'now':'')+'"><button class="hlink under" data-pmonth="'+ym+'" title="Open the weeks of '+monthLabel(ym)+'">'+shortMonth(ym)+'</button>'+offTag(offInMonth(ym))+'</th>'; }).join('')+'</tr></thead><tbody>';
   var pc=plannerClients(months[0]+'-01', iso(monthEndDate(months[11])));
   pc.rows.forEach(function(a){
     h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small>'+subLabel(a)+'</small></th>'+
@@ -987,12 +1029,12 @@ function renderPlanner(){
     '<button class="btn" data-act="p-today">Today</button></div>'+
     '<p class="hint">The days you plan to work each week, one row per client. Capacity is '+r1(CAP())+' days a week'+(focusOn()?'':' (change it in Settings)')+'. Weeks you leave alone follow the client’s default; change any cell to override it, or clear it to go back to the default. The small number under each week is the days already logged in the Timesheet (▲ means more than planned).</p>'+legendHTML()+
     '<div class="scroll"><table class="grid"><thead><tr><th class="sticky">Week starting</th>'+
-    weeks.map(function(w){ return '<th class="'+(w===thisW?'now':'')+'">'+fmtDay(parse(w))+'</th>'; }).join('')+'</tr></thead><tbody>';
+    weeks.map(function(w){ return '<th class="'+(w===thisW?'now':'')+'">'+fmtDay(parse(w))+offTag(offInWeek(w))+'</th>'; }).join('')+'</tr></thead><tbody>';
   var pc=plannerClients(weeks[0], iso(pLast));
   pc.rows.forEach(function(a){
     h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small>'+subLabel(a)+'<span class="rr"> · <button class="hlink under" data-resetrow="'+a.id+'" title="Reset the weeks shown to the default">Reset row</button></span></small></th>'+
       weeks.map(function(w){
-        var v=plannedDays(a,w), u=usedDays(a,w), showU=w<=thisW && (u>0.004 || v>0.004);
+        var v=weekPlanned(a,w), u=usedDays(a,w), showU=w<=thisW && (u>0.004 || v>0.004);
         /* The "used" line always takes up its space, so every planned number sits at the same height */
         return '<td class="'+(w===thisW?'now':'')+'"><input class="cell l'+Math.min(5,Math.ceil(v)) +'" inputmode="decimal" placeholder="–" data-plan="'+a.id+'|'+w+'" value="'+planVal(a,w)+'" aria-label="'+esc(a.name)+', week of '+w+', planned days"'+(showU?' aria-describedby="u-'+a.id+'-'+w+'"':'')+'>'+
           '<small class="used'+(showU && u>v+0.004?' over':'')+'" id="u-'+a.id+'-'+w+'" title="Days logged in the Timesheet this week">'+(showU ? f1(u)+' used'+(u>v+0.004?' ▲':'') : '&nbsp;')+'</small></td>';
@@ -1010,11 +1052,11 @@ function renderPlanner(){
 function refreshPlannerTotals(){
   document.querySelectorAll('[data-tot]').forEach(function(td){
     var w=td.getAttribute('data-tot'), t=0;
-    shown().forEach(function(a){ t+=plannedDays(a,w); });
+    shown().forEach(function(a){ t+=weekPlanned(a,w); });
     td.textContent = String(round2(t));
-    td.className = 'num'+(!focusOn() && t>CAP()+0.004?' over':'');
+    td.className = 'num'+(!focusOn() && t>weekCap(w)+0.004?' over':'');
     var fr=$('[data-free="'+w+'"]');
-    if(fr){ fr.textContent = String(round2(Math.max(0,CAP()-t))); fr.className='num'+(t>CAP()+0.004?' over':''); }
+    if(fr){ fr.textContent = String(round2(Math.max(0,weekCap(w)-t))); fr.className='num'+(t>weekCap(w)+0.004?' over':''); }
   });
 }
 
@@ -1113,13 +1155,13 @@ function renderTimesheet(){
     '<p class="hint">'+(isM?'<strong>'+monthLabel(tsMonth)+'</strong>':'Week of '+fmtDay(weekAnchor)+' to '+fmtDayY(addDays(weekAnchor,6)))+'. Days (0.5 steps) for day-rate clients, hours for hourly clients. <span class="tip">Arrow keys or Enter move between cells; ✎ adds a note.</span></p>';
   if(!rows.length) return h+'<div class="card">No client runs this '+word+'.</div>';
   h+='<div class="scroll"><table class="grid'+(isM?' mgrid':'')+'"><thead><tr><th class="sticky">Client</th>'+
-    vd.map(function(d){ var we=(d.getDay()===0||d.getDay()===6), wk=(isM && d.getDay()===1 && d.getDate()>1)?' wk':''; return '<th class="'+(iso(d)===todayISO?'now':(we?'we':''))+wk+'">'+(isM?d.toLocaleDateString(LOC(),{weekday:'narrow'}):fmtDow(d))+'<br>'+d.getDate()+'</th>'; }).join('')+'<th>Total</th></tr></thead><tbody>';
+    vd.map(function(d){ var we=(d.getDay()===0||d.getDay()===6), wk=(isM && d.getDay()===1 && d.getDate()>1)?' wk':''; return '<th class="'+(iso(d)===todayISO?'now':(we?'we':''))+wk+(isOff(iso(d))?' off':'')+'">'+(isM?d.toLocaleDateString(LOC(),{weekday:'narrow'}):fmtDow(d))+'<br>'+d.getDate()+(isOff(iso(d))?'<br><span class="offtag">off</span>':'')+'</th>'; }).join('')+'<th>Total</th></tr></thead><tbody>';
   rows.forEach(function(a){
     h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small>'+subLabel(a)+'<span class="rr"> · <button class="hlink under" data-fill="'+a.id+'">Fill from plan</button></span></small></th>'+
       vd.map(function(d){
         var dI=iso(d), we=(d.getDay()===0||d.getDay()===6), q=state.entries[a.id+'|'+dI]||0, hasNote=!!state.notes[a.id+'|'+dI];
         var wk=(isM && d.getDay()===1 && d.getDate()>1)?' wk':'';
-        return '<td class="'+(dI===todayISO?'now':(we?'we':''))+wk+'"><div class="cw"><span class="iw"><input class="cell tcell" inputmode="decimal" placeholder="–" data-entry="'+a.id+'|'+dI+'" value="'+fmtN(q)+'" aria-label="'+esc(a.name)+', '+dI+', '+(a.rateType==='day'?'days':'hours')+' worked"><span class="cu" aria-hidden="true">'+unit(a)+'</span></span>'+
+        return '<td class="'+(dI===todayISO?'now':(we?'we':''))+wk+(isOff(dI)?' off':'')+'"><div class="cw"><span class="iw"><input class="cell tcell" inputmode="decimal" placeholder="–" data-entry="'+a.id+'|'+dI+'" value="'+fmtN(q)+'" aria-label="'+esc(a.name)+', '+dI+', '+(a.rateType==='day'?'days':'hours')+' worked"><span class="cu" aria-hidden="true">'+unit(a)+'</span></span>'+
           '<span class="ca">'+(q?'<button class="x" data-clearentry="'+a.id+'|'+dI+'" aria-label="Clear entry" title="Clear entry">×</button>':'')+'<button class="nb'+(hasNote?' on':'')+'" data-opennote="'+a.id+'|'+dI+'" aria-label="'+(hasNote?'Edit note':'Add a note')+' for '+esc(a.name)+', '+dI+'" title="'+(hasNote?'Edit note':'Add a note')+'">✎</button></span></div></td>';
       }).join('')+'<td class="tot num" id="rt-'+a.id+'"></td></tr>';
     if(noteKey && noteKey.split('|')[0]===a.id){
@@ -1284,10 +1326,10 @@ function curText(map){
 function reportData(){
   var P=periodOf(repType,repAnchor), f=iso(P.from), t=iso(P.to), d;
   var as=state.assignments.filter(function(a){ return repF()==='all' || a.id===repF(); });
-  var per={}, lines=[], work=0, soFar=0;
+  var per={}, lines=[], work=0, soFar=0, offN=0;
   as.forEach(function(a){ per[a.id]={ qty:0, deq:0, hours:0, earned:0, planned:0, received:0 }; });
   for(d=new Date(P.from); d<=P.to; d=addDays(d,1)){
-    var dI=iso(d); if((d.getDay()+6)%7<5){ work++; if(dI<=todayISO) soFar++; }
+    var dI=iso(d); if((d.getDay()+6)%7<5){ if(isOff(dI)) offN++; else { work++; if(dI<=todayISO) soFar++; } }
     as.forEach(function(a){
       var k=a.id+'|'+dI, q=state.entries[k]||0, n=state.notes[k]||'', s=per[a.id];
       s.planned+=plannedOnDate(a,dI);
@@ -1300,7 +1342,7 @@ function reportData(){
     var p=state.payments[k], s=per[k.split('|')[0]];
     if(s && p.date && p.date>=f && p.date<=t){ s.received+=p.amount; (s.paidFor=s.paidFor||[]).push(k.split('|')[1]); (s.pays=s.pays||[]).push({ date:p.date, amount:p.amount }); }
   });
-  return { P:P, f:f, t:t, as:as, per:per, lines:lines, work:work, workSoFar:soFar };
+  return { P:P, f:f, t:t, as:as, per:per, lines:lines, work:work, workSoFar:soFar, off:offN };
 }
 /* The date(s) a payment was received, shown under the amount: one date, or one line per payment when there are several. */
 function recDatesHTML(a,s){
@@ -1413,7 +1455,7 @@ function renderReports(){
       R.lines.map(function(x){ var d=parse(x.date); return '<tr><td>'+fmtDow(d)+' '+fmtDayY(d)+'</td><td class="l"><span class="dot" style="background:'+x.a.color+'"></span> '+esc(x.a.name)+'</td><td class="num">'+(x.q?r1(x.q)+' '+unit(x.a)+(inDays(x.a,x.q)?'<small>'+inDays(x.a,x.q)+'</small>':''):'—')+'</td><td class="num">'+(x.q?money(x.amt,x.a.currency):'—')+'</td><td class="note">'+esc(x.note).replace(/\n/g,'<br>')+'</td></tr>'; }).join('')+
       '</tbody></table></div></section>';
   }
-  h+='<p class="foot">Days convert hourly work at the client’s hours per day. Hours for day-rate work use the client’s hours per day (8 if not set). Totals are per currency, with no conversion.</p>';
+  h+='<p class="foot">Days convert hourly work at the client’s hours per day. Hours for day-rate work use the client’s hours per day (8 if not set). Totals are per currency, with no conversion.'+(R.off?' '+R.off+(R.off===1?' day':' days')+' of time off in this period '+(R.off===1?'is':'are')+' left out of the working days, so utilisation is measured on the rest.':'')+'</p>';
   return h;
 }
 function csvCell(v){ v=v==null?'':String(v); return /[",;\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
@@ -1544,12 +1586,30 @@ function rateCardHTML(){
 }
 
 /* Everything that is not a client lives here */
+function timeoffCardHTML(){
+  var list=(state.timeoff||[]).slice().sort(function(a,b){ return a.start<b.start?1:(a.start>b.start?-1:0); });
+  var h='<section class="card" style="margin-top:16px" id="timeoff"><h3 style="margin-bottom:4px">Time off</h3>'+
+    '<p class="hint" style="margin-top:0">Leave, out of office, public holidays and sick days. They apply to every client: working days in these periods are taken out of the plan, the income forecast, the Planner capacity and the utilisation in Reports. Time you log on a day off still counts.</p>'+
+    '<form class="f" id="toform" novalidate onsubmit="return false">'+
+    '<label>Type<select id="to-type">'+TO_TYPES.map(function(t){ return '<option value="'+t[0]+'">'+t[1]+'</option>'; }).join('')+'</select></label>'+
+    '<label>From<input type="date" id="to-from" value="'+todayISO+'"></label>'+
+    '<label>To<input type="date" id="to-to" value="'+todayISO+'"></label>'+
+    '<label>Note (optional)<input id="to-note" maxlength="120" placeholder="e.g. Christmas break"></label>'+
+    '<div class="row"><button type="button" class="btn primary" data-act="to-add">Add time off</button><span class="err" id="to-err" role="alert"></span></div></form>'+
+    '';
+  if(list.length) h+='<ul class="tolist">'+list.map(function(o){
+    var n=wdBetween(o.start,o.end);
+    return '<li><span><strong>'+esc(toLabel(o.type))+'</strong> · '+fmtDayY(parse(o.start))+(o.end!==o.start?' to '+fmtDayY(parse(o.end)):'')+' · '+n+' working '+(n===1?'day':'days')+(o.note?' · '+esc(o.note):'')+'</span><button class="btn small" data-act="to-del" data-id="'+o.id+'">Remove</button></li>';
+  }).join('')+'</ul>';
+  return h+'</section>';
+}
 function renderSettings(){
   var h='<div class="bar"><h2>Settings</h2></div>';
   h+='<section class="card"><h3 style="margin-bottom:10px">General</h3><form class="f" id="sform" novalidate>'+
     '<label>Working days per week (capacity)<input id="s-cap" inputmode="decimal" value="'+esc(r1(CAP()))+'"><span class="help">Used by the Planner to show free days. Use 3 or 4 if you work part-time.</span></label>'+
     '<label>Date and number format<select id="s-loc">'+LOCALES.map(function(l){ return '<option value="'+l[0]+'"'+(LOC()===l[0]?' selected':'')+'>'+l[1]+'</option>'; }).join('')+'</select><span class="help">Weeks start on Monday.</span></label>'+
     '<label class="chk"><input type="checkbox" id="s-hw"'+(state.settings.hideWeekends?'':' checked')+'> Show weekends in Today and Timesheet</label></form></section>';
+  h+=timeoffCardHTML();
   h+='<section class="card" style="margin-top:16px"><h3>Data file</h3><p class="hint">'+(connected?'Saving to <strong>'+esc(fileName)+'</strong>. Keep it in a cloud-synced folder.':'Not connected to a file.')+'</p><div class="ctl">'+(supportsFS?'<button class="btn small" data-act="fs-switch">Switch file</button>':'')+'<button class="btn small" data-act="export">Export copy</button><button class="btn small" data-act="import">Import…</button></div></section>';
   if(supportsDir) h+='<section class="card" style="margin-top:16px"><h3>Invoice folder</h3><p class="hint">'+(invDir?'Attached files are copied to <strong>'+esc(invDir.name)+'</strong>. Invoices: <em>Year / Month / InvoiceNo_Client_YYYY-MM.pdf</em>. Client documents: <em>Contracts / Client_Type_YYYY-MM-DD.pdf</em>.':'Choose a folder (for example in OneDrive). Invoices and client documents you attach are copied there.')+'</p><div class="ctl"><button class="btn small" data-act="inv-folder">'+(invDir?'Change folder':'Choose folder')+'</button></div></section>';
   h+=rateCardHTML();
@@ -1700,6 +1760,20 @@ document.addEventListener('click', function(e){
   else if(act==='t-mode-month'){ if(tsMode!=='month'){ tsMonth=ymOf(addDays(weekAnchor,3)); tsMode='month'; noteKey=null; render(); } }
   else if(act==='t-mode-week'){ if(tsMode!=='week'){ weekAnchor=firstWeekOf(tsMonth); tsMode='week'; noteKey=null; render(); } }
   else if(act==='eye'){ setMasked(!masked); render(); }
+  else if(act==='to-add'){
+    var tf=$('#to-from').value, tt=$('#to-to').value||tf, te=$('#to-err'), dOk=function(x){ return /^\d{4}-\d{2}-\d{2}$/.test(x); };
+    if(!dOk(tf)){ te.textContent='Choose the first day.'; return; }
+    if(!dOk(tt) || tt<tf){ te.textContent='The last day must be on or after the first day.'; return; }
+    if((parse(tt)-parse(tf))/864e5>400){ te.textContent='Keep a period under about a year; add several if you need more.'; return; }
+    var snapTo=snapshot();
+    state.timeoff=cleanTimeoff((state.timeoff||[]).concat([{ id:uid(), start:tf, end:tt, type:$('#to-type').value, note:$('#to-note').value.trim() }]));
+    changed(); render(); toast('Time off added', snapTo);
+  }
+  else if(act==='to-del'){
+    var tid=t.getAttribute('data-id'), snapTd=snapshot();
+    state.timeoff=(state.timeoff||[]).filter(function(o){ return o.id!==tid; });
+    changed(); render(); toast('Time off removed', snapTd);
+  }
   else if(act==='focus-all'){ setFocus('all'); editing=null; showForm=false; noteKey=null; render(); }
   else if(act==='lock'){ setUnlocked(false); pwChange=false; noteKey=null; editing=null; showForm=false; render(); window.scrollTo(0,0); }
   else if(act==='pw-change'){ pwChange=true; render(); var pc=$('#pwc')||$('#pwn1'); if(pc) pc.focus(); }
@@ -1752,7 +1826,7 @@ document.addEventListener('click', function(e){
   else if(act==='clear'){
     askConfirm('Delete all data?', 'This deletes every client, planned day, time entry, note, invoice and payment in '+(fileName||'this planner')+'. You can undo it right after, or use Export copy first for a backup.', 'Delete everything', function(){
       var snap=snapshot();
-      state.assignments=[]; state.plan={}; state.entries={}; state.payments={}; state.notes={}; state.invoices={}; editing=null; showForm=false; changed(); render(); toast('All data deleted', snap);
+      state.assignments=[]; state.plan={}; state.entries={}; state.payments={}; state.notes={}; state.invoices={}; state.timeoff=[]; editing=null; showForm=false; changed(); render(); toast('All data deleted', snap);
     });
   }
   else if(t.hasAttribute('data-edit')){ editing=t.getAttribute('data-edit'); showForm=true; render(); window.scrollTo(0,0); var nm2=$('#f-name'); if(nm2) nm2.focus(); }
