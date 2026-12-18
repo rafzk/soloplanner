@@ -67,7 +67,7 @@ Money view, by month, per client.
 
 Top tiles: Received this year, Outstanding, Overdue, Forecast for the next 3 months.
 
-For hourly clients, hours are shown with the same time in days (hours divided by the client's hours per day) in Income (Logged, Forecast), the Timesheet (row totals) and Reports (By week / By month, Detail and Paid for), so they add up to the day totals.
+For hourly clients, hours are shown with the same time in days (hours divided by the client's hours per day) in Income (Logged, Forecast), the Timesheet (row totals) and Reports (By week / By month and Detail), so they add up to the day totals.
 
 | Column | Meaning |
 |---|---|
@@ -86,10 +86,10 @@ Reports by week, month, quarter, half-year or year, for all clients or one.
 
 - Tiles: days worked, utilisation (with a progress bar), earned, received. In the current period, utilisation is measured against the working days that have already passed ("64% of 18 working days so far (21 in the period)"); past periods use the whole period, and future periods show a dash.
 - A stacked column chart of days worked per period, in each client's colour. It has a legend only when there is more than one client (with one client, the client's name is in the title). It scrolls sideways on very narrow screens. The tables below carry the exact numbers; periods with no time logged are dimmed.
-- Tables: by client, by day / week / month, and a detail list with notes. In the by-client table, a payment received in a period with no time logged shows the month it settles under **Paid for** (for example "October 2026 · 48 h") and the hours and earnings of that month.
+- Tables: by client, by day / week / month, and a detail list with notes. In the by-client table, a payment received in a period with no time logged shows the hours, days and earnings of the month it settles, marked with that month (for example "48 h / October 2026").
 - The **Received** column shows the date the money arrived under the amount (the date you set in Income). With several payments in the period, each gets its own line with its date and amount.
 - The **Internal invoice** and **AT invoice** columns list the invoices whose month falls in the period, one per line, with the month (internal) or the AT issue date underneath. A quarter shows up to three per client.
-- **Export:** CSV download (summary and detail, including the **Received on** dates, the **Paid for** month and the internal / AT invoice numbers and AT dates), or Print / save as PDF.
+- **Export:** CSV download (summary and detail, including the **Received on** dates, a **Paid for** month column and the internal / AT invoice numbers and AT dates), or Print / save as PDF.
 
 ### Clients
 Client list first; "Add client" opens the form.

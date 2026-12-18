@@ -1395,13 +1395,6 @@ function chartHTML(subs, worked, R){
   return '<section class="rsec"><h3>Days worked'+(worked.length===1?' · '+esc(worked[0].name):'')+'</h3><div class="card"><div class="scrollx">'+svg+'</div>'+legend+'</div></section>';
 }
 /* Which month of work a payment in this period settles, e.g. "October 2026 · 48 h". */
-function paidForText(a,s){
-  if(!s.paidFor||!s.paidFor.length) return '—';
-  return s.paidFor.map(function(ym){
-    var q=0; Object.keys(state.entries).forEach(function(k){ var p=k.split('|'); if(p[0]===a.id && p[1].slice(0,7)===ym) q+=state.entries[k]; });
-    return esc(monthLabel(ym))+' · '+r1(round2(q))+' '+unit(a)+(inDays(a,q)?' ('+inDays(a,q)+')':'');
-  }).join('<br>');
-}
 /* No time logged in this period but a payment arrived: show the hours that payment covers, marked with their month. */
 function paidQtyText(a,s,what){
   if(!s.paidFor||!s.paidFor.length) return what==='deq'||what==='earned' ? (what==='earned'?money(0,a.currency):'0') : '—';
@@ -1446,10 +1439,10 @@ function renderReports(){
     var s=R.per[a.id];
     rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'<small>'+subLabel(a)+'</small></td>'+
       '<td class="num">'+(s.qty?r1(round2(s.qty))+' '+unit(a)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s))+'</td><td class="num">'+(s.qty?r1(round2(s.deq))+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'deq'))+'</td><td class="num">'+r1(round2(s.planned))+'</td>'+
-      '<td class="num">'+(s.qty?money(s.earned,a.currency)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'earned'))+'</td><td class="num">'+(s.received?money(s.received,a.currency)+recDatesHTML(a,s):'—')+'</td><td class="l">'+paidForText(a,s)+'</td><td class="l">'+invInternalHTML(s)+'</td><td class="l">'+invATHTML(s)+'</td></tr>';
+      '<td class="num">'+(s.qty?money(s.earned,a.currency)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'earned'))+'</td><td class="num">'+(s.received?money(s.received,a.currency)+recDatesHTML(a,s):'—')+'</td><td class="l">'+invInternalHTML(s)+'</td><td class="l">'+invATHTML(s)+'</td></tr>';
   });
-  rows+='<tr class="rtot"><td>Total</td><td></td><td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+r1(round2(tot.planned))+'</td><td class="num">'+curText(earned)+'</td><td class="num">'+curText(received)+'</td><td></td><td></td><td></td></tr>';
-  h+='<section class="rsec"><h3>By client</h3><div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Days</th><th>Planned days</th><th>Earned</th><th>Received</th><th class="l">Paid for</th><th class="l">Internal invoice</th><th class="l">AT invoice</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+  rows+='<tr class="rtot"><td>Total</td><td></td><td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+r1(round2(tot.planned))+'</td><td class="num">'+curText(earned)+'</td><td class="num">'+curText(received)+'</td><td></td><td></td></tr>';
+  h+='<section class="rsec"><h3>By client</h3><div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Days</th><th>Planned days</th><th>Earned</th><th>Received</th><th class="l">Internal invoice</th><th class="l">AT invoice</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
   if(worked.length){
     var br='';
     subs.forEach(function(sp){
