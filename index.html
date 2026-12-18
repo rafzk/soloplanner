@@ -1138,7 +1138,7 @@ function refreshTimesheetTotals(){
   shown().forEach(function(a){
     var el=$('#rt-'+a.id); if(!el) return;
     var q=0; days.forEach(function(d){ q+=state.entries[a.id+'|'+iso(d)]||0; });
-    el.innerHTML = q ? (round2(q)+' '+unit(a)+'<small>'+money(q*a.rate,a.currency)+'</small>') : '';
+    el.innerHTML = q ? (round2(q)+' '+unit(a)+'<small>'+[inDays(a,q),money(q*a.rate,a.currency)].filter(Boolean).join(' · ')+'</small>') : '';
     addTo(sums,a.currency,q*a.rate);
   });
   var totalDays=0;
@@ -1331,7 +1331,7 @@ function paidForText(a,s){
   if(!s.paidFor||!s.paidFor.length) return '—';
   return s.paidFor.map(function(ym){
     var q=0; Object.keys(state.entries).forEach(function(k){ var p=k.split('|'); if(p[0]===a.id && p[1].slice(0,7)===ym) q+=state.entries[k]; });
-    return esc(monthLabel(ym))+' · '+r1(round2(q))+' '+unit(a);
+    return esc(monthLabel(ym))+' · '+r1(round2(q))+' '+unit(a)+(inDays(a,q)?' ('+inDays(a,q)+')':'');
   }).join('<br>');
 }
 /* No time logged in this period but a payment arrived: show the hours that payment covers, marked with their month. */
@@ -1341,7 +1341,7 @@ function paidQtyText(a,s,what){
     var q=0; Object.keys(state.entries).forEach(function(k){ var p=k.split('|'); if(p[0]===a.id && p[1].slice(0,7)===ym) q+=state.entries[k]; });
     if(!q) return '—';
     var v = what==='deq' ? r1(round2(dayEq(a,q))) : what==='earned' ? money(q*a.rate,a.currency) : r1(round2(q))+' '+unit(a);
-    return v+'<small>'+esc(monthLabel(ym))+'</small>';
+    return v+'<small>'+(what===undefined&&inDays(a,q)?inDays(a,q)+' · ':'')+esc(monthLabel(ym))+'</small>';
   }).join('');
 }
 function renderReports(){
@@ -1389,17 +1389,17 @@ function renderReports(){
       var cells=worked.map(function(a){
         var q=0; R.lines.forEach(function(x){ if(x.a===a && x.date>=sp.from && x.date<=sp.to) q+=x.q; });
         dsum+=dayEq(a,q); addTo(em,a.currency,q*a.rate);
-        return '<td class="num">'+(q?r1(round2(q))+' '+unit(a):'—')+'</td>';
+        return '<td class="num">'+(q?r1(round2(q))+' '+unit(a)+(inDays(a,q)?'<small>'+inDays(a,q)+'</small>':''):'—')+'</td>';
       }).join('');
       br+='<tr'+(dsum?'':' class="idle"')+'><td>'+sp.label+'</td>'+cells+'<td class="num">'+(dsum?r1(round2(dsum)):'—')+'</td><td class="num">'+curText(em)+'</td></tr>';
     });
-    br+='<tr class="rtot"><td>Total</td>'+worked.map(function(a){ return '<td class="num">'+r1(round2(R.per[a.id].qty))+' '+unit(a)+'</td>'; }).join('')+'<td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+curText(earned)+'</td></tr>';
+    br+='<tr class="rtot"><td>Total</td>'+worked.map(function(a){ return '<td class="num">'+r1(round2(R.per[a.id].qty))+' '+unit(a)+(inDays(a,R.per[a.id].qty)?'<small>'+inDays(a,R.per[a.id].qty)+'</small>':'')+'</td>'; }).join('')+'<td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+curText(earned)+'</td></tr>';
     var byLbl={ week:'By day', month:'By week', quarter:'By month', half:'By month', year:'By month' }[repType];
     h+='<section class="rsec"><h3>'+byLbl+'</h3><div class="scroll"><table class="inc"><thead><tr><th>Period</th>'+worked.map(function(a){ return '<th><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</th>'; }).join('')+'<th>Days</th><th>Earned</th></tr></thead><tbody>'+br+'</tbody></table></div></section>';
   }
   if(R.lines.length){
     h+='<section class="rsec"><h3>Detail</h3><div class="scroll"><table class="inc"><thead><tr><th>Date</th><th class="l">Client</th><th>Time</th><th>Amount</th><th style="text-align:left">Note</th></tr></thead><tbody>'+
-      R.lines.map(function(x){ var d=parse(x.date); return '<tr><td>'+fmtDow(d)+' '+fmtDayY(d)+'</td><td class="l"><span class="dot" style="background:'+x.a.color+'"></span> '+esc(x.a.name)+'</td><td class="num">'+(x.q?r1(x.q)+' '+unit(x.a):'—')+'</td><td class="num">'+(x.q?money(x.amt,x.a.currency):'—')+'</td><td class="note">'+esc(x.note).replace(/\n/g,'<br>')+'</td></tr>'; }).join('')+
+      R.lines.map(function(x){ var d=parse(x.date); return '<tr><td>'+fmtDow(d)+' '+fmtDayY(d)+'</td><td class="l"><span class="dot" style="background:'+x.a.color+'"></span> '+esc(x.a.name)+'</td><td class="num">'+(x.q?r1(x.q)+' '+unit(x.a)+(inDays(x.a,x.q)?'<small>'+inDays(x.a,x.q)+'</small>':''):'—')+'</td><td class="num">'+(x.q?money(x.amt,x.a.currency):'—')+'</td><td class="note">'+esc(x.note).replace(/\n/g,'<br>')+'</td></tr>'; }).join('')+
       '</tbody></table></div></section>';
   }
   h+='<p class="foot">Days convert hourly work at the client’s hours per day. Hours for day-rate work use the client’s hours per day (8 if not set). Totals are per currency, with no conversion.</p>';
