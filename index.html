@@ -1294,9 +1294,16 @@ function reportData(){
   }
   Object.keys(state.payments).forEach(function(k){
     var p=state.payments[k], s=per[k.split('|')[0]];
-    if(s && p.date && p.date>=f && p.date<=t){ s.received+=p.amount; (s.paidFor=s.paidFor||[]).push(k.split('|')[1]); }
+    if(s && p.date && p.date>=f && p.date<=t){ s.received+=p.amount; (s.paidFor=s.paidFor||[]).push(k.split('|')[1]); (s.pays=s.pays||[]).push({ date:p.date, amount:p.amount }); }
   });
   return { P:P, f:f, t:t, as:as, per:per, lines:lines, work:work, workSoFar:soFar };
+}
+/* The date(s) a payment was received, shown under the amount: one date, or one line per payment when there are several. */
+function recDatesHTML(a,s){
+  if(!s.pays||!s.pays.length) return '';
+  var ps=s.pays.slice().sort(function(x,y){ return x.date<y.date?-1:(x.date>y.date?1:0); });
+  if(ps.length===1) return '<small>'+esc(fmtDayY(parse(ps[0].date)))+'</small>';
+  return '<small>'+ps.map(function(x){ return esc(fmtDayY(parse(x.date)))+' · '+money(x.amount,a.currency); }).join('<br>')+'</small>';
 }
 /* Stacked columns of days worked per sub-period. Colours are each client's own colour; the table below carries the exact values. */
 function chartHTML(subs, worked, R){
@@ -1378,7 +1385,7 @@ function renderReports(){
     var s=R.per[a.id];
     rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'<small>'+subLabel(a)+'</small></td>'+
       '<td class="num">'+(s.qty?r1(round2(s.qty))+' '+unit(a)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s))+'</td><td class="num">'+(s.qty?r1(round2(s.deq))+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'deq'))+'</td><td class="num">'+r1(round2(s.planned))+'</td>'+
-      '<td class="num">'+(s.qty?money(s.earned,a.currency)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'earned'))+'</td><td class="num">'+(s.received?money(s.received,a.currency):'—')+'</td><td class="l">'+paidForText(a,s)+'</td></tr>';
+      '<td class="num">'+(s.qty?money(s.earned,a.currency)+'<small>'+esc(R.P.label)+'</small>':paidQtyText(a,s,'earned'))+'</td><td class="num">'+(s.received?money(s.received,a.currency)+recDatesHTML(a,s):'—')+'</td><td class="l">'+paidForText(a,s)+'</td></tr>';
   });
   rows+='<tr class="rtot"><td>Total</td><td></td><td class="num">'+r1(round2(tot.deq))+'</td><td class="num">'+r1(round2(tot.planned))+'</td><td class="num">'+curText(earned)+'</td><td class="num">'+curText(received)+'</td><td></td></tr>';
   h+='<section class="rsec"><h3>By client</h3><div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Days</th><th>Planned days</th><th>Earned</th><th>Received</th><th class="l">Paid for</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
@@ -1412,10 +1419,10 @@ function exportReportCSV(){
   var fname = repF()==='all' ? 'All' : byId(repF()).name;
   row(['Solo Planner report', R.P.label]); row(['From', R.f]); row(['To', R.t]); row(['Clients', fname]); row(['Working days (Mon-Fri)', R.work]); row([]);
   row(['Summary']);
-  row(['Client','Role','Description','Billing','Rate','Currency','Logged','Unit','Day equivalent','Hours','Planned days','Earned','Received','Paid for']);
+  row(['Client','Role','Description','Billing','Rate','Currency','Logged','Unit','Day equivalent','Hours','Planned days','Earned','Received','Received on','Paid for']);
   R.as.forEach(function(a){
     var s=R.per[a.id]; if(!(s.qty || s.planned>0.004 || s.received)) return;
-    row([a.name, a.role||'', a.description||'', a.rateType==='day'?'Day rate':'Hourly', a.rate, a.currency, round2(s.qty), unitWord(a), round2(s.deq), round2(s.hours), round2(s.planned), round2(s.earned), round2(s.received), (s.paidFor||[]).map(monthLabel).join('; ')]);
+    row([a.name, a.role||'', a.description||'', a.rateType==='day'?'Day rate':'Hourly', a.rate, a.currency, round2(s.qty), unitWord(a), round2(s.deq), round2(s.hours), round2(s.planned), round2(s.earned), round2(s.received), (s.pays||[]).map(function(x){ return x.date; }).sort().join('; '), (s.paidFor||[]).map(monthLabel).join('; ')]);
   });
   row([]); row(['Detail']);
   row(['Date','Weekday','Client','Quantity','Unit','Day equivalent','Hours','Rate','Currency','Amount','Note']);
