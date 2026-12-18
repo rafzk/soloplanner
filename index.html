@@ -1288,10 +1288,10 @@ function renderIncome(){
               ? '<button class="ibtn" data-invopen="'+key+'" title="Open invoice file ('+esc(s.inv.file)+')" aria-label="Open invoice file">'+ICON_FILE+'</button>'
               : (supportsDir ? '<button class="ibtn" data-invattach="'+key+'" title="Attach the invoice file" aria-label="Attach the invoice file">'+ICON_CLIP+'</button>' : ''))+'</span>'+
           '<small><span class="atl"></span> <input class="dt" type="date" data-invsent="'+key+'" value="'+esc(s.inv?s.inv.sent:'')+'" aria-label="Invoice sent date for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
-          '<small title="Issued on the Portal das Finanças (AT)"><span class="atl">AT</span> <input class="inv at" data-atno="'+key+'" value="'+esc(s.inv&&s.inv.atNo?s.inv.atNo:'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'">'+
+          '<small title="Issued on the Portal das Finanças (AT)"><span class="invc"><span class="atl">AT</span> <input class="inv at" data-atno="'+key+'" value="'+esc(s.inv&&s.inv.atNo?s.inv.atNo:'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'">'+
             (hasAT
               ? '<button class="ibtn" data-atopen="'+key+'" title="Open AT invoice file ('+esc(s.inv.atFile)+')" aria-label="Open AT invoice file">'+ICON_FILE+'</button>'
-              : (supportsDir ? '<button class="ibtn" data-atattach="'+key+'" title="Attach the AT invoice file" aria-label="Attach the AT invoice file">'+ICON_CLIP+'</button>' : ''))+'</small>'+
+              : (supportsDir ? '<button class="ibtn" data-atattach="'+key+'" title="Attach the AT invoice file" aria-label="Attach the AT invoice file">'+ICON_CLIP+'</button>' : ''))+'</span></small>'+
           '<small><span class="atl"></span> <input class="dt" type="date" data-atdate="'+key+'" value="'+esc(s.inv&&s.inv.atDate?s.inv.atDate:'')+'" aria-label="Date issued on AT for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
           (hasFile ? '<small><button class="hlink under" data-invdetach="'+key+'">Remove link</button></small>' : '')+
           (hasAT ? '<small><button class="hlink under" data-atdetach="'+key+'">Remove AT link</button></small>' : '')
