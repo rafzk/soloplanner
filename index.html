@@ -149,6 +149,23 @@ tr.sum th,tr.sum td{background:color-mix(in srgb,var(--muted) 6%,var(--surface))
 .tile small{display:block;color:var(--muted);margin-top:4px}
 .meter{height:6px;border-radius:99px;background:color-mix(in srgb,var(--muted) 18%,var(--surface));margin-top:8px;overflow:hidden}
 .meter span{display:block;height:100%;background:var(--accent);border-radius:99px}
+button.tile{text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+button.tile:hover{border-color:var(--accent)}
+.tile.warnt{border-color:var(--warn)}
+.isec{margin-bottom:22px;scroll-margin-top:12px}
+.isec h3{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.isec.muted table.inc td{color:var(--muted)}
+.invsum{display:grid;gap:2px;justify-items:start}
+.invsum .btn{margin-top:4px}
+.invsum .nonum{color:var(--warn)}
+table.inc .btn{font-family:var(--font-body)}
+.duerel{font-weight:500}
+.duerel.late{color:var(--crit);font-weight:600}
+tr.invedit td{background:color-mix(in srgb,var(--accent) 5%,var(--surface));white-space:normal;text-align:left}
+.ie{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px;padding:6px 2px}
+.ie h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.ief{display:grid;gap:4px;font-size:12px;color:var(--muted);font-weight:500;margin-bottom:8px}
+.fbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
 .month{margin-bottom:20px}
 .month h3{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:0 0 8px}
 .month h3 .mt{margin-left:auto;font-family:var(--font-num);font-weight:400;color:var(--muted);font-size:13px}
@@ -319,6 +336,12 @@ svg.ch .gl{stroke:var(--line);stroke-width:1}
 svg.ch .cbar{stroke:var(--surface);stroke-width:2;paint-order:stroke}
 .legend2{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px}
 details.past>summary{cursor:pointer;font-weight:600;font-size:18px;margin:28px 0 12px}
+.isec h3,details.past>summary.ph{font-size:15px}
+.tile.zero{background:transparent;border-style:dashed}
+.tile.zero .v{color:var(--muted)}
+details.howcalc{margin-top:18px}
+details.howcalc>summary{cursor:pointer;color:var(--muted)}
+details.howcalc>p{max-width:70ch;margin:8px 0 0}
 @media print{
   :root,:root[data-theme="dark"],:root:not([data-theme="light"]){
     --bg:#ffffff; --surface:#ffffff; --ink:#15212b; --muted:#5b6b78; --line:#dde3e8;
@@ -439,7 +462,7 @@ var plMonthStart = ymOf(new Date(today.getFullYear(), today.getMonth()-1, 1));
 var weekAnchor = monday(today);
 var tsMode = 'week';
 var tsMonth = ymOf(today);
-var editing = null, showForm = false, pastOpen = false, endedOpen = false;
+var editing = null, showForm = false, pastOpen = false, endedOpen = false, incEdit = null, incH = (function(){ var v=parseInt(LS.get('solo-planner-horizon'),10); return (v===6||v===12)?v:3; })();
 var pendingConfirm = null;
 function askConfirm(title, msg, yesLabel, fn){
   var dlg=$('#confirm');
@@ -904,7 +927,9 @@ function monthStats(a,ym){
   return { qty:qty,L:L,F:F,P:P,R:R,rec:rec,inv:inv,Fq:Fq,Fd:Fd, end:iso(endD), due:iso(addDays(dueBase,a.terms)) };
 }
 function statusOf(s){
-  var done = s.end < todayISO, sent = s.inv && s.inv.sent;
+  var done = s.end < todayISO, sent = s.inv && s.inv.sent && s.inv.sent<=todayISO;
+  /* An invoice you sent that is unpaid past its due date is overdue, even while the month is still running */
+  if(!done && sent && s.L>0.004 && s.R<s.L-0.005){ if(todayISO>s.due) return ['crit', s.R>0 ? 'Overdue (part)' : 'Overdue']; return ['warn', s.R>0 ? 'Part received' : 'Invoiced']; }
   if(!done){ return (s.L>0||s.F>0) ? ['info', s.end>=todayISO && s.L>0 ? 'In progress' : 'Planned'] : ['idle','—']; }
   if(s.L<=0.004) return ['idle','—'];
   if(s.R >= s.L-0.005) return ['good','Received'];
@@ -1249,75 +1274,142 @@ function renderIncome(){
   if(!state.assignments.length) return emptyState();
   var cur=ymOf(today);
   var months=[], start=new Date(today.getFullYear(), today.getMonth()-11, 1), i;
-  for(i=0;i<21;i++) months.push(ymOf(new Date(start.getFullYear(), start.getMonth()+i, 1)));
-  var received={}, outstanding={}, overdue={}, forecast={}, fDays=0, fHours=0;
+  for(i=0;i<24;i++) months.push(ymOf(new Date(start.getFullYear(), start.getMonth()+i, 1)));
+  var received={}, outstanding={}, overdue={}, forecast={}, fDays=0, fHours=0, recN=0;
   Object.keys(state.payments).forEach(function(k){
     var a=byId(k.split('|')[0]); if(!a || !inFocus(a)) return;
-    var p=state.payments[k]; if(p.date && p.date.slice(0,4)===String(today.getFullYear())) addTo(received,a.currency,p.amount);
+    var p=state.payments[k]; if(p.date && p.date.slice(0,4)===String(today.getFullYear())){ addTo(received,a.currency,p.amount); recN++; }
   });
   var idx=months.indexOf(cur);
   shown().forEach(function(a){
     months.forEach(function(ym,mi){
       var s=monthStats(a,ym);
-      if(ym<=cur){ var o=Math.max(0,s.L-s.R); if(o>0.004){ addTo(outstanding,a.currency,o); if(s.end<todayISO && todayISO>s.due) addTo(overdue,a.currency,o); } }
-      if(mi>=idx && mi<=idx+2){ addTo(forecast,a.currency,s.F); fDays+=s.Fd; if(a.rateType==='hour') fHours+=s.Fq; }
+      if(ym<=cur){ var o=Math.max(0,s.L-s.R); if(o>0.004){ addTo(outstanding,a.currency,o); if((s.end<todayISO || (s.inv && s.inv.sent)) && todayISO>s.due) addTo(overdue,a.currency,o); } }
+      if(mi>=idx && mi<=idx+incH-1){ addTo(forecast,a.currency,s.F); fDays+=s.Fd; if(a.rateType==='hour') fHours+=s.Fq; }
     });
   });
-  var hasOverdue = Object.keys(overdue).some(function(k){ return overdue[k]>0.004; });
-  var h='<div class="bar"><h2>Income</h2></div>'+
-    '<div class="tiles">'+
-    '<div class="tile"><div class="k">Received this year</div>'+curLines(received)+'</div>'+
-    '<div class="tile"><div class="k">Outstanding</div>'+curLines(outstanding)+'<small>Logged work not yet marked received</small></div>'+
-    '<div class="tile'+(hasOverdue?' crit':'')+'"><div class="k">Overdue</div>'+curLines(overdue)+'<small>Past the payment terms</small></div>'+
-    '<div class="tile"><div class="k">Forecast, next 3 months</div>'+curLines(forecast)+'<small>'+r1(round2(fDays))+' days'+(fHours>0.004?' (incl. '+r1(round2(fHours))+' h hourly work)':'')+' · logged to date plus planned days</small></div>'+
-    '</div>';
-  function monthBlock(ym){
-    var rows='', tot={}, totD=0;
+  /* Income is grouped by what you have to do, not by calendar month:
+     To collect (invoiced, not paid) > To invoice (month over, no invoice) > This month > Upcoming (forecast) > Paid (history). */
+  var secs={ collect:[], toInv:[], thisM:[], up:[], paid:[] };
+  months.forEach(function(ym){
     shown().forEach(function(a){
-      var s=monthStats(a,ym);
-      if(s.L<=0 && s.P<=0 && s.F<=0 && s.R<=0) return;
-      var st=statusOf(s), key=a.id+'|'+ym, sugg=focusOn()?'':suggestInvoiceNo(ym), sym=({GBP:'£',EUR:'€',USD:'$'}[a.currency]||esc(a.currency));
-      addTo(tot,a.currency,s.F); totD+=s.Fd;
-      var canFull = s.L>0.004 && s.R<s.L-0.005;
-      var hasNo=!!(s.inv && s.inv.no), hasFile=!!(s.inv && s.inv.file), hasAT=!!(s.inv && s.inv.atFile), offer=!hasNo && sugg;
-      var billable = s.L>0.004 || s.R>0.004;
-      /* One compact cell: number (with the suggestion shown inside it, Enter accepts) + attach / open icon, then the sent date */
-      var invCell = s.L>0.004
-        ? '<span class="invc"><span class="atl" title="Your own invoice number">Internal</span><input class="inv" data-invno="'+key+'"'+(offer?' data-sugg="'+esc(sugg)+'"':'')+' value="'+esc(hasNo?s.inv.no:'')+'" placeholder="'+esc(offer?sugg:'Invoice no.')+'"'+(offer?' title="Suggested: '+esc(sugg)+'. Press Enter to use it."':'')+' aria-label="Invoice number for '+esc(a.name)+', '+monthLabel(ym)+(offer?'. Suggested '+esc(sugg)+', press Enter to use it':'')+'">'+
-            (hasFile
-              ? '<button class="ibtn" data-invopen="'+key+'" title="Open invoice file ('+esc(s.inv.file)+')" aria-label="Open invoice file">'+ICON_FILE+'</button>'
-              : (supportsDir ? '<button class="ibtn" data-invattach="'+key+'" title="Attach the invoice file" aria-label="Attach the invoice file">'+ICON_CLIP+'</button>' : ''))+'</span>'+
-          '<small><span class="atl"></span> <input class="dt" type="date" data-invsent="'+key+'" value="'+esc(s.inv?s.inv.sent:'')+'" aria-label="Invoice sent date for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
-          '<small title="Issued on the Portal das Finanças (AT)"><span class="invc"><span class="atl">AT</span> <input class="inv at" data-atno="'+key+'" value="'+esc(s.inv&&s.inv.atNo?s.inv.atNo:'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'">'+
-            (hasAT
-              ? '<button class="ibtn" data-atopen="'+key+'" title="Open AT invoice file ('+esc(s.inv.atFile)+')" aria-label="Open AT invoice file">'+ICON_FILE+'</button>'
-              : (supportsDir ? '<button class="ibtn" data-atattach="'+key+'" title="Attach the AT invoice file" aria-label="Attach the AT invoice file">'+ICON_CLIP+'</button>' : ''))+'</span></small>'+
-          '<small><span class="atl"></span> <input class="dt" type="date" data-atdate="'+key+'" value="'+esc(s.inv&&s.inv.atDate?s.inv.atDate:'')+'" aria-label="Date issued on AT for '+esc(a.name)+', '+monthLabel(ym)+'"></small>'+
-          (hasFile ? '<small><button class="hlink under" data-invdetach="'+key+'">Remove link</button></small>' : '')+
-          (hasAT ? '<small><button class="hlink under" data-atdetach="'+key+'">Remove AT link</button></small>' : '')
-        : '—';
-      rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td>'+
-        '<td class="num">'+(s.qty?round2(s.qty)+' '+unit(a):'—')+'<small>'+[inDays(a,s.qty),(s.L?money(s.L,a.currency):'')].filter(Boolean).join(' · ')+'</small></td>'+
-        '<td class="num">'+(s.Fq>0.004?r1(round2(s.Fq))+' '+unit(a):'—')+'<small>'+[inDays(a,s.Fq),(s.F>0.004?money(s.F,a.currency):'')].filter(Boolean).join(' · ')+'</small></td>'+
-        '<td>'+invCell+'</td>'+
-        '<td>'+(billable
-          ? '<span class="amtwrap"><span class="cur" aria-hidden="true">'+sym+'</span><input class="amt'+mk()+'" inputmode="decimal" data-rec="'+key+'" value="'+(s.R?String(round2(s.R)):'')+'" placeholder="–" aria-label="Received in '+esc(a.currency)+' for '+esc(a.name)+', '+monthLabel(ym)+'"></span>'+
-            (s.rec?'<small><input class="dt" type="date" data-recdate="'+key+'" value="'+esc(s.rec.date||'')+'" aria-label="Date received"></small>':'')+
-            (canFull?'<small><button class="btn small primary" data-full="'+key+'">Mark received</button></small>':'')
-          : '—')+'</td>'+
-        '<td class="num">'+(billable?fmtDayY(parse(s.due)):'—')+'</td>'+
-        '<td><span class="pill '+st[0]+'">'+st[1]+'</span></td></tr>';
+      var s=monthStats(a,ym), sd=s.inv && s.inv.sent, invoiced = sd ? sd<=todayISO : !!(s.inv && s.inv.no), item={ a:a, ym:ym, s:s };
+      if(s.L>0.004 || s.R>0.004){
+        if(s.R>=s.L-0.005) secs.paid.push(item);
+        else if(invoiced) secs.collect.push(item);
+        else if(s.end<todayISO) secs.toInv.push(item);
+        else if(ym===cur) secs.thisM.push(item);
+        else if(s.F>0.004 && months.indexOf(ym)<=idx+incH-1) secs.up.push(item);
+      } else if(ym>=cur && s.F>0.004 && months.indexOf(ym)<=idx+incH-1) secs.up.push(item);
     });
-    if(!rows) return '';
-    var tl=Object.keys(tot).filter(function(k){ return tot[k]>0.004; }).map(function(k){ return money(tot[k],k); }).join(' · ');
-    return '<section class="month'+(ym===cur?' cur':'')+'"><h3><span>'+monthLabel(ym)+'</span>'+(ym===cur?'<span class="chip">This month</span>':'')+'<span class="mt">Forecast '+r1(round2(totD))+' days'+(tl?' · '+tl:'')+'</span></h3>'+
-      '<div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Logged</th><th>Forecast</th><th>Invoice</th><th>Received</th><th>Due</th><th>Status</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+  });
+  secs.collect.sort(function(x,y){ return x.s.due<y.s.due ? -1 : (x.s.due>y.s.due ? 1 : 0); });
+  secs.paid.reverse();
+  var toInvTot={};
+  secs.toInv.forEach(function(x){ addTo(toInvTot,x.a.currency,x.s.L-x.s.R); });
+  var hasToInv = Object.keys(toInvTot).some(function(k){ return toInvTot[k]>0.004; });
+  var hasOverdue = Object.keys(overdue).some(function(k){ return overdue[k]>0.004; });
+  function tile(go,cls,k,body,small){
+    return '<button type="button" class="tile'+cls+'" data-act="inc-go" data-to="'+go+'"><div class="k">'+k+'</div>'+body+'<small>'+small+'</small></button>';
   }
-  var upcoming = months.filter(function(m){ return m>=cur; }).map(monthBlock).join('');
-  var pastList = months.filter(function(m){ return m<cur; }).reverse().map(monthBlock).filter(Boolean);
-  h+=(upcoming||'<p class="hint">Nothing planned from this month on.</p>');
-  if(pastList.length) h+='<details class="past" id="past-d"'+(pastOpen?' open':'')+'><summary>Earlier months ('+pastList.length+')</summary>'+pastList.join('')+'</details>';
-  h+='<p class="foot">Assumptions: you invoice at month end unless you enter the date you sent the invoice, and the due date is that date plus the client’s payment terms. Forecast is the work you logged before today plus the days you plan from today on (today counts as planned until you log it). With a total pot of contract days, the forecast stops at the days left in the pot, while the Planner keeps showing your plan. Totals are per currency, with no conversion.</p>';
+  var h='<div class="bar"><h2>Income</h2></div>'+
+    '<div class="toolbar"><span class="hint" style="margin:0">Forecast horizon</span>'+seg([['inc-h-3','3 months'],['inc-h-6','6 months'],['inc-h-12','12 months']],'inc-h-'+incH)+'</div>'+
+    '<div class="tiles">'+
+    tile('sec-paid','','Received this year',curLines(received),recN ? recN+' payment'+(recN>1?'s':'')+' received' : 'No payments yet')+
+    tile(secs.collect.length||!secs.thisM.length?'sec-collect':'sec-this','','Outstanding',curLines(outstanding),(secs.collect.length+secs.toInv.length+secs.thisM.length)+' month'+((secs.collect.length+secs.toInv.length+secs.thisM.length)===1?'':'s')+' not yet received')+
+    tile('sec-collect',(hasOverdue?' crit':' zero'),'Overdue',curLines(overdue),'Past the payment terms')+
+    tile('sec-toinv',(hasToInv?' warnt':' zero'),'To invoice',curLines(toInvTot),secs.toInv.length ? secs.toInv.length+' closed month'+(secs.toInv.length>1?'s':'')+' without invoice' : 'All closed months are invoiced')+
+    tile('sec-up','','Forecast, next '+incH+' months',curLines(forecast),r1(round2(fDays))+' days'+(fHours>0.004?' (incl. '+r1(round2(fHours))+' h hourly work)':'')+' · logged to date plus planned days. Includes this month, even if already invoiced')+
+    '</div>';
+
+  /* Due date as a sentence: the question is "how late am I", not "what date is it" */
+  function dueCell(s,paid){
+    if(!(s.L>0.004 || s.R>0.004)) return '—';
+    var full=fmtDayY(parse(s.due));
+    if(paid) return '<span class="duerel" title="Due '+full+'">'+fmtDay(parse(s.due))+'</span>';
+    var d=Math.round((parse(s.due)-parse(todayISO))/864e5), txt;
+    if(d>1) txt='in '+d+' days'; else if(d===1) txt='tomorrow'; else if(d===0) txt='today'; else if(d===-1) txt='1 day overdue'; else txt=(-d)+' days overdue';
+    return '<span class="duerel'+(d<0?' late':'')+'">'+txt+'</span><small>'+full+'</small>';
+  }
+  function invSummary(a,ym,s,key){
+    if(!(s.L>0.004)) return '—';
+    var iv=s.inv, hasNo=!!(iv&&iv.no), hasSent=!!(iv&&iv.sent), hasFile=!!(iv&&iv.file), hasAT=!!(iv&&(iv.atNo||iv.atFile));
+    var out='';
+    if(hasNo||hasSent){
+      out+='<strong'+(hasNo?'':' class="nonum" title="Add the invoice number in Edit"')+'>'+esc(hasNo?iv.no:'No number')+'</strong><small>'+(hasSent?(iv.sent>todayISO?'To send ':'Sent ')+fmtDay(parse(iv.sent)):'Not sent yet')+'</small>';
+      if(iv.atNo) out+='<small>AT '+esc(iv.atNo)+'</small>';
+      if(hasFile) out+='<small><button class="hlink under" data-invopen="'+key+'">Open PDF</button></small>';
+    }
+    out+='<button class="btn small" data-act="inc-edit" data-key="'+key+'">'+((hasNo||hasSent||hasAT)?'Edit':'Add invoice')+'</button>';
+    return '<div class="invsum">'+out+'</div>';
+  }
+  function recCell(a,s,key){
+    var paid = s.R>0.004 && s.R>=s.L-0.005;
+    if(paid) return '<strong>'+money(s.R,a.currency)+'</strong><small>'+(s.rec&&s.rec.date?fmtDay(parse(s.rec.date)):'')+'</small>';
+    if(!(s.L>0.004)) return s.R>0.004 ? money(s.R,a.currency) : '—';
+    return (s.R>0.004 ? '<small>'+money(s.R,a.currency)+' of '+money(s.L,a.currency)+'</small>' : '')+
+      '<button class="btn small'+((s.inv&&s.inv.sent&&s.inv.sent<=todayISO)?' primary':'')+'" data-full="'+key+'" title="Marks the full logged amount as received today. Use Edit to change the amount or date.">Mark received</button>';
+  }
+  /* The editor row: invoice, AT invoice and payment, labelled, each with its own file actions */
+  function editRow(a,ym,s,key){
+    var iv=s.inv||{}, sugg=focusOn()?'':suggestInvoiceNo(ym), hasNo=!!iv.no, offer=!hasNo && sugg, hasFile=!!iv.file, hasAT=!!iv.atFile;
+    var sym=({GBP:'£',EUR:'€',USD:'$'}[a.currency]||esc(a.currency));
+    function fileBtns(has,attachAttr,openAttr,detachAttr,label){
+      if(has) return '<span class="fbtns"><button class="btn small" data-'+openAttr+'="'+key+'">Open '+label+'</button><button class="btn small" data-'+detachAttr+'="'+key+'" title="Only removes the link in the Planner. The file stays in your invoice folder.">Unlink '+label+'</button></span>';
+      return supportsDir ? '<span class="fbtns"><button class="btn small" data-'+attachAttr+'="'+key+'">Attach '+label+'</button></span>' : '';
+    }
+    return '<tr class="invedit"><td colspan="7"><div class="ie">'+
+      '<div><h4>Invoice</h4>'+
+        '<label class="ief">Number<input class="inv" data-invno="'+key+'"'+(offer?' data-sugg="'+esc(sugg)+'"':'')+' value="'+esc(hasNo?iv.no:'')+'" placeholder="'+esc(offer?sugg:'Invoice no.')+'"'+(offer?' title="Suggested: '+esc(sugg)+'. Press Enter to use it."':'')+' aria-label="Invoice number for '+esc(a.name)+', '+monthLabel(ym)+'"></label>'+
+        '<label class="ief">Date sent<input class="dt" type="date" data-invsent="'+key+'" value="'+esc(iv.sent||'')+'" aria-label="Invoice sent date for '+esc(a.name)+', '+monthLabel(ym)+'"></label>'+
+        fileBtns(hasFile,'invattach','invopen','invdetach','PDF')+'</div>'+
+      '<div><h4>Tax authority (AT)</h4>'+
+        '<label class="ief">AT number<input class="inv at" data-atno="'+key+'" value="'+esc(iv.atNo||'')+'" placeholder="AT invoice no." aria-label="AT invoice number for '+esc(a.name)+', '+monthLabel(ym)+'"></label>'+
+        '<label class="ief">Date issued on AT<input class="dt" type="date" data-atdate="'+key+'" value="'+esc(iv.atDate||'')+'" aria-label="Date issued on AT for '+esc(a.name)+', '+monthLabel(ym)+'"></label>'+
+        fileBtns(hasAT,'atattach','atopen','atdetach','AT PDF')+'</div>'+
+      '<div><h4>Payment</h4>'+
+        '<label class="ief">Received ('+esc(a.currency)+')<span class="amtwrap"><span class="cur" aria-hidden="true">'+sym+'</span><input class="amt'+mk()+'" inputmode="decimal" data-rec="'+key+'" value="'+(s.R?String(round2(s.R)):'')+'" placeholder="–" aria-label="Received in '+esc(a.currency)+' for '+esc(a.name)+', '+monthLabel(ym)+'"></span></label>'+
+        (s.rec?'<label class="ief">Date received<input class="dt" type="date" data-recdate="'+key+'" value="'+esc(s.rec.date||'')+'" aria-label="Date received"></label>':'')+
+        '<span class="fbtns"><button class="btn small" data-act="inc-edit-close">Done</button></span></div>'+
+    '</div></td></tr>';
+  }
+  function incRow(it,sec){
+    var a=it.a, ym=it.ym, s=it.s, key=a.id+'|'+ym, st=statusOf(s);
+    var amount = s.L>0.004 ? money(s.L,a.currency)+'<small>'+[ (s.qty?round2(s.qty)+' '+unit(a):''), inDays(a,s.qty) ].filter(Boolean).join(' · ')+'</small>' : '—';
+    if(sec==='thisM' && s.F>s.L+0.004) amount+='<small>forecast '+money(s.F,a.currency)+'</small>';
+    var r='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td>'+
+      '<td class="l">'+monthLabel(ym)+'</td>'+
+      '<td class="num">'+amount+'</td>'+
+      '<td class="l">'+invSummary(a,ym,s,key)+'</td>'+
+      '<td class="num">'+recCell(a,s,key)+'</td>'+
+      '<td class="num">'+dueCell(s,sec==='paid')+'</td>'+
+      '<td><span class="pill '+st[0]+'">'+st[1]+'</span></td></tr>';
+    if(incEdit===key) r+=editRow(a,ym,s,key);
+    return r;
+  }
+  function incTable(list,sec){
+    return '<div class="scroll"><table class="inc"><thead><tr><th>Client</th><th class="l">Month</th><th>Amount</th><th class="l">Invoice</th><th>Received</th><th>Due</th><th>Status</th></tr></thead><tbody>'+list.map(function(it){ return incRow(it,sec); }).join('')+'</tbody></table></div>';
+  }
+  function sect(id,title,count,body,cls){
+    return '<section class="isec'+(cls?' '+cls:'')+'" id="'+id+'"><h3><span>'+title+'</span>'+(count!==null?'<span class="chip">'+count+'</span>':'')+'</h3>'+body+'</section>';
+  }
+  if(secs.collect.length) h+=sect('sec-collect','To collect',secs.collect.length,incTable(secs.collect,'collect'));
+  if(secs.toInv.length) h+=sect('sec-toinv','To invoice',secs.toInv.length,incTable(secs.toInv,'toInv'));
+  if(secs.thisM.length) h+=sect('sec-this','This month',null,incTable(secs.thisM,'thisM'));
+  if(!secs.collect.length && !secs.toInv.length) h+='<p class="hint" id="sec-collect">Nothing to collect or invoice. ✓</p>';
+  if(secs.up.length){
+    var upTot={}, upDays=0; secs.up.forEach(function(it){ addTo(upTot,it.a.currency,it.s.F); upDays+=it.s.Fd; });
+    var upRows=secs.up.map(function(it){
+      var a=it.a, s=it.s;
+      return '<tr><td class="l">'+monthLabel(it.ym)+'</td><td class="l"><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td>'+
+        '<td class="num">'+(s.Fq>0.004?r1(round2(s.Fq))+' '+unit(a):'—')+'<small>'+(inDays(a,s.Fq)||'')+'</small></td>'+
+        '<td class="num">'+(s.F>0.004?money(s.F,a.currency):'—')+'</td></tr>';
+    }).join('');
+    h+=sect('sec-up','Upcoming',null,'<div class="scroll"><table class="inc"><thead><tr><th class="l">Month</th><th class="l">Client</th><th>Planned work</th><th>Forecast</th></tr></thead><tbody>'+upRows+'</tbody><tfoot><tr class="rtot"><td class="l">Total</td><td></td><td class="num">'+r1(round2(upDays))+' d</td><td class="num">'+curText(upTot)+'</td></tr></tfoot></table></div>','muted');
+  } else h+='<span id="sec-up"></span>';
+  h+='<span id="sec-paid"></span>';
+  if(secs.paid.length) h+='<details class="past" id="past-d"'+(pastOpen?' open':'')+'><summary class="ph">Paid ('+secs.paid.length+')</summary>'+incTable(secs.paid,'paid')+'</details>';
+  h+='<details class="foot howcalc"><summary>How this is calculated</summary><p>Assumptions: you invoice at month end unless you enter the date you sent the invoice, and the due date is that date plus the client’s payment terms. An invoice you sent that is past its due date and unpaid counts as overdue, even if the month is still running. Forecast is the work you logged before today plus the days you plan from today on (today counts as planned until you log it). With a total pot of contract days, the forecast stops at the days left in the pot, while the Planner keeps showing your plan. Totals are per currency, with no conversion.</p></details>';
   return h;
 }
 
@@ -1366,6 +1458,7 @@ function reportData(){
       s.planned+=plannedOnDate(a,dI);
       if(!q && !n) return;
       s.qty+=q; s.deq+=dayEq(a,q); s.hours+=hoursOf(a,q); s.earned+=q*a.rate;
+      if(dI<=todayISO) s.deqSoFar=(s.deqSoFar||0)+dayEq(a,q);
       lines.push({ date:dI, a:a, q:q, amt:q*a.rate, note:n });
     });
   }
@@ -1478,13 +1571,14 @@ function paidQtyText(a,s,what){
 function renderReports(){
   if(!state.assignments.length) return emptyState();
   if(repFilter!=='all' && !byId(repFilter)) repFilter='all';
-  var R=reportData(), tot={ deq:0, hours:0, planned:0 }, earned={}, received={};
-  R.as.forEach(function(a){ var s=R.per[a.id]; tot.deq+=s.deq; tot.hours+=s.hours; tot.planned+=s.planned; addTo(earned,a.currency,s.earned); addTo(received,a.currency,s.received); });
+  var R=reportData(), tot={ deq:0, deqSoFar:0, hours:0, planned:0 }, earned={}, received={};
+  R.as.forEach(function(a){ var s=R.per[a.id]; tot.deq+=s.deq; tot.deqSoFar+=(s.deqSoFar||0); tot.hours+=s.hours; tot.planned+=s.planned; addTo(earned,a.currency,s.earned); addTo(received,a.currency,s.received); });
   var isCur = iso(periodOf(repType,today).from)===R.f;
   var fname = repF()==='all' ? '' : byId(repF()).name;
   /* In the current period, utilisation is measured against the working days that have already passed, not the whole period */
   var den = isCur ? R.workSoFar : (R.f>todayISO ? 0 : R.work);
-  var util = den ? tot.deq/den : 0;
+  /* Same basis on both sides: in the current period only time logged up to today is compared with the working days so far */
+  var util = den ? (isCur ? tot.deqSoFar : tot.deq)/den : 0;
   var h='<div class="bar"><h2>Reports</h2>'+
     '<details class="menu noprint"><summary class="btn primary">Export ▾</summary><div class="pop">'+
       '<button data-act="r-csv">Download CSV</button><button data-act="r-print">Print / save as PDF</button></div></details></div>'+
@@ -1930,6 +2024,16 @@ document.addEventListener('click', function(e){
     var rid=t.getAttribute('data-resetrow'), snapR=snapshot(), i2;
     for(i2=0;i2<12;i2++){ delete state.plan[rid+'|'+iso(addDays(plannerStart,i2*7))]; }
     changed(); render(); toast('Planned days reset to the default', snapR);
+  }
+  else if(act==='inc-edit'){
+    var iek=t.getAttribute('data-key'); incEdit = incEdit===iek ? null : iek; render();
+    if(incEdit){ var ief=document.querySelector('[data-invno="'+incEdit+'"]'); if(ief) ief.focus(); }
+  }
+  else if(act==='inc-edit-close'){ incEdit=null; render(); }
+  else if(act && act.indexOf('inc-h-')===0){ incH=parseInt(act.slice(6),10)||3; LS.set('solo-planner-horizon',String(incH)); render(); }
+  else if(act==='inc-go'){
+    var igo=document.getElementById(t.getAttribute('data-to'));
+    if(igo){ if(igo.tagName==='DETAILS') igo.open=true; igo.scrollIntoView({ behavior:'smooth', block:'start' }); }
   }
   else if(act==='inv-folder'){
     (async function(){ if(await pickInvDir()){ render(); toast('Invoice folder set to '+invDir.name); } })();

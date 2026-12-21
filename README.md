@@ -9,7 +9,7 @@ A planner for consultants and freelancers who work for several clients. In a sin
 - Works offline in the browser. No account, no server, no build step: it is one file, [index.html](index.html).
 - Your data lives in a JSON file you own. Chrome and Edge save to it automatically; other browsers use Export / Import.
 - Supports GBP, EUR and USD. Totals are per currency, with no conversion.
-- Optional password lock, a "hide amounts" toggle, and a client selector that shows one client everywhere, for sharing your screen.
+- Optional password lock and a "hide amounts" toggle (remembered in the browser).
 - Undo for destructive actions, keyboard navigation in grids, light and dark themes, print-friendly reports.
 
 ## Screenshots
@@ -21,7 +21,6 @@ Taken with the built-in example data.
 | **Today**<br>![Today](docs/screenshots/today.png) | **Planner**<br>![Planner](docs/screenshots/planner.png) |
 | **Timesheet**<br>![Timesheet](docs/screenshots/timesheet.png) | **Income**<br>![Income](docs/screenshots/income.png) |
 | **Reports**<br>![Reports](docs/screenshots/reports.png) | **Clients**<br>![Clients](docs/screenshots/assignments.png) |
-| **One client only**<br>![One client only](docs/screenshots/focus.png) | |
 
 ## Getting started
 
@@ -63,34 +62,37 @@ Daily time logging for the week or the month.
 - **Contract days left** table below the grid (see below), with units in days.
 
 ### Income
-Money view, by month, per client.
+Money view, grouped by what you have to do, not by calendar month. Per client, with the most urgent first.
 
-Top tiles: Received this year, Outstanding, Overdue, Forecast for the next 3 months.
+A **Forecast horizon** switch above the tiles (3, 6 or 12 months, remembered in the browser) sets how far the Forecast tile and the Upcoming list look, counting from this month. An invoice whose sent date is still in the future is treated as not sent yet: it stays out of To collect and has no "Invoiced" status until that day.
 
-For hourly clients, hours are shown with the same time in days (hours divided by the client's hours per day) in Income (Logged, Forecast), the Timesheet (row totals) and Reports (By week / By month and Detail), so they add up to the day totals.
+Top tiles (click one to jump to its list): Received this year, Outstanding, Overdue, To invoice, Forecast for the next 3 months (it includes the current month, even if already invoiced). Overdue and To invoice are dimmed when they are empty. The Upcoming list ends with a total, and the assumptions are under "How this is calculated".
+
+| Section | What is in it |
+|---|---|
+| To collect | Invoiced (a number or a sent date) and not fully paid. Overdue first, then by due date |
+| To invoice | Months that are over, with logged work and no invoice yet |
+| This month | The current month's work, not invoiced yet, with the forecast below the amount |
+| Upcoming | Forecast only: month, client, planned work and money. No inputs |
+| Paid | Months fully received. Collapsed by default |
 
 | Column | Meaning |
 |---|---|
-| Logged | Time logged in the Timesheet, with its money value |
-| Forecast | Time logged before today plus the days you plan from today on. Today counts as planned until you log it |
-| Invoice | Optional invoice number (the app suggests the next one from your last invoice: `2026-INV001` → `2026-INV002`, keeping your format and zeros, and starting again at `2027-INV001` in a new year, the suggestion is shown inside the empty field and Enter accepts it) and the date you sent it. In Chrome / Edge, the paperclip icon copies the PDF into your invoice folder (see below) and becomes a file icon that opens it later |
-| AT invoice | The first number is labelled **Internal** (your own invoice number). Under it, two optional fields for the Portuguese tax authority (Portal das Finanças): the **AT invoice number** and the **date it was issued on AT**. They are only a record for you and do not change the due date, which still follows the "sent" date. In Chrome or Edge, the clip next to the AT number attaches the file issued on the AT portal. It is copied into the same `Year/Month` folder as the internal invoice and **keeps its original file name** (an existing file with that name is only replaced after you confirm, and it never overwrites the internal invoice). The file icon opens it; **Remove AT link** only removes the link, not the file. |
-| Received | A **money amount** you type in; the currency symbol (£, € or $) is inside the field. The date it arrived appears below it, and "Mark received" fills the full logged amount. Shown only when there is work to invoice |
-| Due | Invoice sent date (or month end if none) plus payment terms, with year. A dash when there is nothing to invoice |
+| Amount | Time logged in the Timesheet, with its money value |
+| Invoice | A summary (number, date sent, AT number, link to open the PDF) and an **Edit** / **Add invoice** button. The button opens one panel under the row with three groups: **Invoice** (number, date sent, PDF), **Tax authority (AT)** (AT number, date issued, AT PDF) and **Payment** (amount and date received). The app suggests the next invoice number from your last one (`2026-INV001` → `2026-INV002`, keeping your format and zeros, and starting again at `2027-INV001` in a new year); the suggestion is shown inside the empty field and Enter accepts it. In Chrome / Edge, **Attach PDF** copies the file into your invoice folder (see below); **Open PDF** opens it and **Unlink PDF** only removes the link, the file stays in the folder |
+| Received | **Mark received** (a filled button once the invoice has been sent, a plain one before that) marks the full logged amount as received today (Undo is in the toast). For a part payment or another date, open Edit and type the amount. Once paid, it shows the amount and the date |
+| Due | Relative to today: "in 3 days", "today", "4 days overdue" (late in red), with the date below. Invoice sent date (or month end if none) plus payment terms |
 | Status | In progress, Planned, Invoiced, Awaiting payment, Part received, Received, Overdue, Overdue (part) |
 
-The list covers the last 11 months and the next 9. Earlier months are collapsed under "Earlier months". Assumptions: you invoice at month end unless you enter the date you sent the invoice, and the due date is that date plus the client's payment terms. A month is "Overdue" once the due date has passed and the received amount is below the logged amount. Totals are per currency, with no conversion.
+The list covers the last 11 months and the next 12. Assumptions: you invoice at month end unless you enter the date you sent the invoice, and the due date is that date plus the client's payment terms. An invoice you sent that is past its due date and not fully paid is **Overdue**, even if its month is still running. A month with no invoice becomes Overdue once its month-end due date has passed. Totals are per currency, with no conversion.
 
 ### Reports
 Reports by week, month, quarter, half-year or year, for all clients or one.
 
 - Tiles: days worked, utilisation (with a progress bar), earned, received. In the current period, utilisation is measured against the working days that have already passed ("64% of 18 working days so far (21 in the period)"); past periods use the whole period, and future periods show a dash.
 - A stacked column chart of days worked per period, in each client's colour. It has a legend only when there is more than one client (with one client, the client's name is in the title). It scrolls sideways on very narrow screens. The tables below carry the exact numbers; periods with no time logged are dimmed.
-- Tables: by client, by day / week / month, and a detail list with notes. In the by-client table, a payment received in a period with no time logged shows the hours, days and earnings of the month it settles, marked with that month (for example "48 h / October 2026").
-- The **Received** column shows the date the money arrived under the amount (the date you set in Income). With several payments in the period, each gets its own line with its date and amount.
-- The **Internal invoice** and **AT invoice** columns list the invoices whose month falls in the period, one per line, with the month (internal) or the AT issue date underneath. A quarter shows up to three per client.
-- **IRS: invoicing by quarter** (below the by-client table): always January to December, with the year arrows. For each quarter it shows the number of invoices, the total invoiced and the share set in Settings (35% by default), plus the year. Open a quarter to list its invoices. It ignores the period and client filter above, so the figures do not change when you switch week or month. An invoice is a client and month with an invoice record in Income; its amount is the value of the time logged for that client and month, without VAT. It counts in the quarter of the **date issued on AT**; if that is missing, the date sent, then the end of the month worked (the section says how many invoices used a fallback). Totals are per currency with no conversion, so convert foreign currency yourself.
-- **Export:** CSV download (summary and detail, including the **Received on** dates, a **Paid for** month column and the internal / AT invoice numbers and AT dates), or Print / save as PDF.
+- Tables: by client, by day / week / month, and a detail list with notes. In the by-client table, a payment received in a period with no time logged shows the month it settles under **Paid for** (for example "October 2026 · 48 h") and the hours and earnings of that month.
+- **Export:** CSV download (summary and detail, including the **Paid for** month), or Print / save as PDF.
 
 ### Clients
 Client list first; "Add client" opens the form.
@@ -114,44 +116,11 @@ The list shows each client in three lines (Work, Contract, Progress) with a stat
 Everything that is not a client.
 
 - **General:** working days per week (capacity, between 0.5 and 7), date and number format (UK, US, Portuguese for Portugal or Brazil, Spanish, French, German), and "Show weekends in Today and Timesheet" (the Timesheet has the same switch). Weeks always start on Monday.
-- **IRS coefficient (%):** the share of your invoicing shown in the quarterly IRS summary in Reports (35 by default, between 0 and 100). Change it if your regime uses another percentage.
-- **Time off:** leave, out of office, public holidays and sick days (see "Time off" below). Add a period with a type, first and last day and an optional note; remove it with Undo available.
 - **Invoice folder (Chrome / Edge):** the folder where attached invoices are copied, organised as `Year/Month/InvoiceNo_Client_YYYY-MM.pdf`, for example `2026/10/2026-INV001_Acme-Analytics_2026-10.pdf`. Year and month are the month the invoice covers. The invoice number is required (it is part of the file name) and should be exactly the number printed on the invoice. If the file already exists you are asked before replacing it. If you change the invoice number later, the file is **renamed automatically** (the old name is removed); if the new name is already taken, or the file was moved, the app tells you and leaves things as they are. Attaching a new file to the same invoice replaces the earlier copy. Renaming a client does not rename files that already exist. "Remove link" only removes the link, never the file. The folder is chosen per browser; the data file stores only the relative path, so a folder synced by OneDrive works on every device. The browser may ask you to allow access again from time to time.
 - **Rate calculator (optional):** works out your hourly rate for an engagement from its length and the hours you work a week. Nothing is built in: you enter your own figures, and they are saved in the data file. Pick the length tier and the hours per week and it shows the hourly rate, about how much that is a week, and how the rate is made up (base, length, fewer hours). Hours between the 8-hour steps are charged pro rata. To set it up, fill in the currency, the base hourly rate (for a full engagement), the hours per week in a full engagement (up to 80), the amount added per hour for every 8 hours a week fewer, an optional note and any number of length tiers (a label and the amount each adds per hour; with no tiers only the base rate is used). Removing a tier can be undone. With no base rate the calculator stays off.
 - **Data file:** switch file, export a copy, import.
 - **Password (optional):** set (at least 4 characters), change, lock now, remove. Once a password is set, a **Lock** button also appears in the header.
 - **Clear all data** (with confirmation and undo) is at the bottom.
-
-## Sharing your screen: show one client
-
-Pick a client in the **Show** menu at the top and the whole app shows only that client: Today, Planner, Timesheet, Income, Reports and Clients. A coloured bar and a "Showing only …" chip stay visible, and **Show all clients** brings everything back.
-
-What changes while one client is selected:
-- Every list, total, tile, chart, note, invoice number and payment covers that client only. The Reports client filter and the CSV / PDF exports follow it.
-- Aggregates that would reveal other work are removed: the Capacity and Free days rows in the Planner, the invoice-number suggestion (it comes from all invoices), and the Getting started checklist.
-- The **Settings** tab is hidden (it holds your rate calculator, password and data file), and you cannot add other clients.
-- "Clear this week" only clears the selected client, and its confirmation says so.
-- The choice is remembered for this browser tab, so a reload keeps it. A new tab starts on All clients.
-
-Limits, so you do not rely on it more than you should:
-- It is a view filter, not security. The data file still holds every client, and nothing is encrypted.
-- Choose the client **before** you start sharing: the menu lists every client name while it is open. Once one is selected the menu is replaced by the chip, so the other names are not on screen.
-- The data file name is replaced by "data file" in the status pill and in warnings while one client is shown. The browser tab title ("Solo Planner") and address bar do not show client names.
-- If the file changes on another device, the selection stays; if the selected client no longer exists, the app goes back to All clients.
-
-## Time off
-
-Add leave, out of office, public holidays or sick days in **Settings › Time off**. A period applies to **every client** and is saved in the data file.
-
-On a day off (Monday to Friday):
-- **Plan and forecast:** the planned days for that day are 0. The rest of the week keeps its share, so one day off in a 5-day week leaves 4 planned days, and a week that is entirely off plans 0. The Income forecast, the monthly planned days and a total-pot contract cap all follow.
-- **Capacity:** the Planner's capacity and "Free days" shrink by the same share (a week fully off has capacity 0).
-- **Utilisation:** days off are left out of the working days in Reports, and the report says how many were excluded.
-- **Time you log on a day off still counts** as logged and earned. Only the plan changes.
-
-Where you see it: a banner on **Today** when today is a day off (otherwise the next period coming up), an "OFF" tag and a striped column on Today and the Timesheet, and "N off" under the week or month in the Planner. The raw number you typed in a Planner week is kept; the totals row shows the plan after time off.
-
-Not covered: a different time off per client, half days, and country holiday calendars. Enter public holidays yourself.
 
 ## Plan vs contract days
 
@@ -178,7 +147,6 @@ The "Contract days left" table shows, per client: **Carried in**, **New days**, 
 - **Undo:** clearing an entry, resetting a row, filling from plan, marking received, deleting a client, clearing a week or all data, and replacing data from an import can be undone from the toast for a few seconds.
 - **Password lock:** optional screen lock for this browser only. The password is hashed (PBKDF2, 200,000 iterations) in local storage. It does **not** encrypt the data file.
 - **Hide amounts:** masks money values on screen. Visible by default; the choice is remembered.
-- **Client selector:** shows one client everywhere while you share your screen. See "Sharing your screen" above for what it hides and what it does not.
 - **Network:** the only external request is Google Fonts (IBM Plex). Everything else is local. Offline, the app falls back to system fonts.
 - **Data files are cleaned when loaded:** client ids, colours, currencies, dates, numbers, text fields, documents, plan, entries, notes, payments, invoices and settings (an unknown locale falls back to English UK) are forced into safe shapes, because they end up in HTML attributes and in calculations. Values that make no sense are dropped, so a hand-edited file will not break the app, but it can lose those values the next time it is saved. Keep a backup before editing the JSON by hand.
 - **Browser support:** Chrome and Edge give you automatic saving, the invoice folder and client documents. Other browsers can use everything else, but you have to export a copy to keep your changes.
