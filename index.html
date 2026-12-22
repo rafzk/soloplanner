@@ -133,6 +133,7 @@ td.tot small{display:block;color:var(--muted);font-size:11px}
   table.grid .rr{opacity:0;transition:opacity .15s}
   table.grid tr:hover .rr,table.grid tr:focus-within .rr{opacity:1}
 }
+table.grid tr.sum td small{display:block;color:var(--muted);font-size:11px;font-weight:400}
 small.used{display:block;color:var(--muted);font-size:12px;font-family:var(--font-num);line-height:1.3;margin-top:2px}
 small.used.over{color:var(--crit);font-weight:600}
 button.pm small.used{color:inherit;opacity:.85}
@@ -462,7 +463,7 @@ var plMonthStart = ymOf(new Date(today.getFullYear(), today.getMonth()-1, 1));
 var weekAnchor = monday(today);
 var tsMode = 'week';
 var tsMonth = ymOf(today);
-var editing = null, showForm = false, pastOpen = false, endedOpen = false, incEdit = null, incH = (function(){ var v=parseInt(LS.get('solo-planner-horizon'),10); return (v===6||v===12)?v:3; })();
+var editing = null, showForm = false, pastOpen = false, endedOpen = false, incEdit = null, incPer = 'month', incAnc = new Date(today), incH = (function(){ var v=parseInt(LS.get('solo-planner-horizon'),10); return (v===6||v===12)?v:3; })();
 var pendingConfirm = null;
 function askConfirm(title, msg, yesLabel, fn){
   var dlg=$('#confirm');
@@ -801,6 +802,8 @@ window.addEventListener('focus', async function(){
 /* ---------- domain ---------- */
 var unit = function(a){ return a.rateType==='day' ? 'd' : 'h'; };
 var rateLabel = function(a){ return money(a.rate,a.currency)+(a.rateType==='day'?' / day':' / hour'); };
+/* Role only, no rate: used where the screen may be shown to the client (Today, Timesheet) */
+var roleLabel = function(a){ return a.role ? esc(a.role) : ''; };
 var subLabel = function(a){ return (a.role ? esc(a.role)+' · ' : '')+esc(rateLabel(a)); }; /* role (if any) and rate, escaped */
 var inRange = function(a,d){ return d>=a.start && (!a.end || d<=a.end); };
 var weekOverlaps = function(a,w){ var we=iso(addDays(parse(w),6)); return a.start<=we && (!a.end || a.end>=w); };
@@ -840,10 +843,11 @@ function plannedOnDate(a,dISO){
   if(dow>4 || isOff(dISO)) return 0;
   var w=iso(monday(d)), days=plannedDays(a,w);
   if(!days) return 0;
-  var n=0, i;
-  for(i=0;i<5;i++){ if(inRange(a, iso(addDays(parse(w),i)))) n++; }
-  if(n===0){ n=5; } else if(!inRange(a,dISO)){ return 0; }
-  return days/n;
+  var n=0, av=0, i, di;
+  for(i=0;i<5;i++){ di=iso(addDays(parse(w),i)); if(inRange(a,di)){ n++; if(!isOff(di)) av++; } }
+  if(n===0){ for(i=0;i<5;i++){ if(!isOff(iso(addDays(parse(w),i)))) av++; } } else if(!inRange(a,dISO)){ return 0; }
+  if(!av) return 0;
+  return Math.min(days,av)/av; /* time off never shrinks the plan below the days left to work */
 }
 /* Planned days for the week after time off is taken out (equals the plan when there is none). */
 function weekPlanned(a,w){ var t=0,i; for(i=0;i<5;i++) t+=plannedOnDate(a,iso(addDays(parse(w),i))); return t; }
@@ -866,6 +870,9 @@ function setEntry(a,dI,v){
   if(v) state.entries[k]=v; else delete state.entries[k];
   changed();
 }
+/* For an hourly client, show the contract days as hours too: 51 days = 408 hours */
+function adaysHoursText(type,days,hpd){ var d=num(days), h=num(hpd)||8; return (type==='hour' && d>0) ? '= '+r1(round2(d*h))+' hours at '+r1(h)+' h/day' : ''; }
+function updateAdaysHours(){ var el=$('#adays-hours'); if(!el) return; el.textContent=adaysHoursText($('#f-type').value,$('#f-adays').value,$('#f-hpd').value); }
 function adaysHelp(m){return m==='week'?'Max days per week, e.g. 3.':m==='month'?'Max days per month, e.g. 12.':'Max days for the whole contract, e.g. 6.';}
 /* Contract days left. Set per client: per week, per month (unused days roll over, no expiry) or one total pot. */
 function bankAt(a,w){
@@ -887,12 +894,14 @@ function bankAt(a,w){
   return { mode:mode, carried:c, allow:alm, used:usm, balance:c+alm-usm };
 }
 function bankWeek(){ return tsMode==='month' ? iso(monday(monthEndDate(tsMonth))) : iso(weekAnchor); }
+/* Days, with the hours they equal for an hourly client: 51 d (408 h) */
+function dh(a,v){ return r1(v)+' d'+(a.rateType==='hour' ? '<small>'+r1(round2(v*(a.hoursPerDay||8)))+' h</small>' : ''); }
 function bankHTML(){
   var w=bankWeek(), rows='';
   shown().forEach(function(a){
     var b=bankAt(a,w); if(!b) return;
     var basis=b.mode==='week'?'this week':(b.mode==='month'?'this month':'total pot');
-    rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td><td class="l">'+basis+'</td><td class="num">'+(b.carried===null?'—':r1(b.carried)+' d')+'</td><td class="num">'+r1(b.allow)+' d</td><td class="num">'+r1(b.used)+' d</td><td class="num'+(b.balance<-0.004?' over':'')+'"><strong>'+r1(b.balance)+' d</strong></td></tr>';
+    rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td><td class="l">'+basis+'</td><td class="num">'+(b.carried===null?'—':dh(a,b.carried))+'</td><td class="num">'+dh(a,b.allow)+'</td><td class="num">'+dh(a,b.used)+'</td><td class="num'+(b.balance<-0.004?' over':'')+'"><strong>'+r1(b.balance)+' d</strong>'+(a.rateType==='hour'?'<small>'+r1(round2(b.balance*(a.hoursPerDay||8)))+' h</small>':'')+'</td></tr>';
   });
   if(!rows) return '<p class="foot" style="margin:0">No contract days set. Edit a client in the Clients tab and choose a contract allowance to see how many days you have left.</p>';
   return '<h3 style="margin-bottom:8px">Contract days left, up to '+fmtDayY(addDays(parse(w),6))+'</h3><div class="scrollx"><table class="inc"><thead><tr><th>Client</th><th class="l">Period</th><th>Carried in</th><th>New days</th><th>Logged</th><th>Days left</th></tr></thead><tbody>'+rows+'</tbody></table></div><p class="foot" style="margin:8px 0 0">Unused days roll over to later periods with no expiry. A negative number means you logged more days than the contract allows.</p>';
@@ -925,6 +934,65 @@ function monthStats(a,ym){
   var endD=new Date(p[0],p[1],0);
   var dueBase = inv && inv.sent ? parse(inv.sent) : endD;
   return { qty:qty,L:L,F:F,P:P,R:R,rec:rec,inv:inv,Fq:Fq,Fd:Fd, end:iso(endD), due:iso(addDays(dueBase,a.terms)) };
+}
+/* Same logic as monthStats, for any date range (a week, a quarter, a year). Planned days after today respect the contract pot. */
+function rangeStats(a,fromISO,toISO){
+  var qty=0,L=0,F=0,Fq=0,Fd=0,cap=null,d,e=parse(toISO);
+  if((a.allowMode||'none')==='total' && a.allowDays>0){
+    cap=a.allowDays-usedBetween(a,'0000-01-01',todayISO);
+    var d0=addDays(parse(todayISO),1), s0=parse(fromISO);
+    for(;d0<s0;d0=addDays(d0,1)){ var dq=state.entries[a.id+'|'+iso(d0)]||0; cap-=dq>0?dayEq(a,dq):plannedOnDate(a,iso(d0)); }
+    if(s0>parse(todayISO) && !(state.entries[a.id+'|'+todayISO]>0)) cap-=plannedOnDate(a,todayISO);
+  }
+  for(d=parse(fromISO); d<=e; d=addDays(d,1)){
+    var dI=iso(d), q=state.entries[a.id+'|'+dI]||0, la=q*a.rate, pd=plannedOnDate(a,dI), pa=pd*dayValue(a);
+    qty+=q; L+=la;
+    if(dI<todayISO || (dI===todayISO && q>0)){ F+=la; Fq+=q; Fd+=dayEq(a,q); }
+    else if(q>0){ F+=la; Fq+=q; Fd+=dayEq(a,q); if(cap!==null) cap-=dayEq(a,q); }
+    else {
+      if(cap!==null){ var allowed=Math.max(0,Math.min(pd,cap)); cap-=pd; pd=allowed; pa=pd*dayValue(a); }
+      F+=pa; Fq+=(a.rateType==='hour' ? pd*a.hoursPerDay : pd); Fd+=pd; }
+  }
+  return { qty:qty, L:L, F:F, Fq:Fq, Fd:Fd };
+}
+/* Income by week, month, quarter, half-year or year: per client, plus a breakdown by sub-period */
+function incShift(dir){
+  if(incPer==='week') incAnc=addDays(incAnc,7*dir);
+  else incAnc=new Date(incAnc.getFullYear(), incAnc.getMonth()+PLEN[incPer]*dir, 1);
+}
+function incPeriodHTML(){
+  var P=periodOf(incPer,incAnc), f=iso(P.from), t=iso(P.to), rows='', tL={}, tF={}, tR={}, tDays=0, anyRow=false;
+  shown().forEach(function(a){
+    var s=rangeStats(a,f,t), R=0;
+    Object.keys(state.payments).forEach(function(k){ var p=state.payments[k]; if(k.split('|')[0]===a.id && p.date && p.date>=f && p.date<=t) R+=p.amount; });
+    if(s.L<=0.004 && s.F<=0.004 && R<=0.004 && s.qty<=0.004) return;
+    anyRow=true; addTo(tL,a.currency,s.L); addTo(tF,a.currency,s.F); addTo(tR,a.currency,R); tDays+=dayEq(a,s.qty);
+    rows+='<tr><td><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</td>'+
+      '<td class="num">'+(s.qty>0.004?r1(round2(s.qty))+' '+unit(a):'—')+'<small>'+(inDays(a,s.qty)||(a.rateType==='day'&&s.qty>0.004?'':''))+'</small></td>'+
+      '<td class="num">'+(s.L>0.004?money(s.L,a.currency):'—')+'</td>'+
+      '<td class="num">'+(s.F>0.004?money(s.F,a.currency):'—')+'</td>'+
+      '<td class="num">'+(R>0.004?money(R,a.currency):'—')+'</td></tr>';
+  });
+  var body;
+  if(!anyRow) body='<p class="hint">Nothing logged, planned or received in this period.</p>';
+  else {
+    body='<div class="scroll"><table class="inc"><thead><tr><th>Client</th><th>Worked</th><th>Logged</th><th>Forecast</th><th>Received</th></tr></thead><tbody>'+rows+
+      '<tr class="rtot"><td>Total</td><td class="num">'+r1(round2(tDays))+' d</td><td class="num">'+curText(tL)+'</td><td class="num">'+curText(tF)+'</td><td class="num">'+curText(tR)+'</td></tr></tbody></table></div>';
+    var subs=subPeriods(incPer==='week'?'week':(incPer==='month'?'month':'other'),P.from,P.to);
+    if(subs.length>1){
+      var br=subs.map(function(sp){
+        var d=0, fm={};
+        shown().forEach(function(a){ var s=rangeStats(a,sp.from,sp.to); d+=dayEq(a,s.qty); addTo(fm,a.currency,s.F); });
+        var has=d>0.004 || Object.keys(fm).some(function(k){ return fm[k]>0.004; });
+        return '<tr'+(has?'':' class="idle"')+'><td>'+esc(sp.label)+'</td><td class="num">'+(d>0.004?r1(round2(d))+' d':'—')+'</td><td class="num">'+curText(fm)+'</td></tr>';
+      }).join('');
+      body+='<div class="scroll" style="margin-top:10px"><table class="inc"><thead><tr><th>'+(incPer==='week'?'Day':(incPer==='month'?'Week':'Month'))+'</th><th>Worked</th><th>Forecast</th></tr></thead><tbody>'+br+'</tbody></table></div>';
+    }
+  }
+  return '<section class="isec" id="sec-period"><h3><span>Period overview</span></h3>'+
+    '<div class="toolbar">'+seg(PERIODS.map(function(p){ return ['inc-p-'+p[0],p[1]]; }),'inc-p-'+incPer)+
+    navGroup('inc-p-prev','inc-p-next','<span class="lbl">'+esc(P.label)+'</span>','Previous period','Next period')+
+    '<button class="btn" data-act="inc-p-now">Today</button></div>'+body+'</section>';
 }
 function statusOf(s){
   var done = s.end < todayISO, sent = s.inv && s.inv.sent && s.inv.sent<=todayISO;
@@ -985,10 +1053,10 @@ function todayCard(a){
     : '<button class="btn primary" data-set="'+key+'|'+a.hoursPerDay+'">Full day ('+a.hoursPerDay+' h)</button>';
   if(q) quick+='<button class="btn" data-set="'+key+'|0">Clear</button>';
   return '<section class="tcard" style="border-left-color:'+a.color+'">'+
-    '<div class="thead"><strong><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</strong><span class="meta">'+subLabel(a)+'</span></div>'+
+    '<div class="thead"><strong><span class="dot" style="background:'+a.color+'"></span> '+esc(a.name)+'</strong><span class="meta">'+roleLabel(a)+'</span></div>'+
     '<div class="meta">Planned today: '+(pl?r1(pl)+' '+(isDay?'d':'h'):'nothing')+(b?' · Contract days left: <strong class="'+(b.balance<-0.004?'over':'')+'">'+r1(b.balance)+'</strong>':'')+'</div>'+
     '<div class="stepper"><button class="sbtn" data-step="'+a.id+'|-1" aria-label="Less time for '+esc(a.name)+'">−</button>'+
-      '<div class="sval num" aria-live="polite">'+(q?fmtN(q):'0')+'<small>'+(isDay?(q===1?'day':'days'):(q===1?'hour':'hours'))+(q?' · '+money(q*a.rate,a.currency):'')+'</small></div>'+
+      '<div class="sval num" aria-live="polite">'+(q?fmtN(q):'0')+'<small>'+(isDay?(q===1?'day':'days'):(q===1?'hour':'hours'))+'</small></div>'+
       '<button class="sbtn" data-step="'+a.id+'|1" aria-label="More time for '+esc(a.name)+'">+</button></div>'+
     '<div class="tact">'+quick+'</div>'+
     '<textarea data-notetext="'+key+'" placeholder="Note for today (optional)" aria-label="Note for '+esc(a.name)+', today">'+esc(state.notes[key]||'')+'</textarea>'+
@@ -1039,28 +1107,37 @@ function plannerNote(pc){
     ? 'Showing all clients, including '+pc.hidden+' outside these dates. <button class="hlink under" data-act="p-showall">Hide them</button>'
     : pc.hidden+' client'+(pc.hidden===1?'':'s')+' outside these dates hidden (finished or not started yet). <button class="hlink under" data-act="p-showall">Show</button>')+'</p>';
 }
+/* Hourly clients: the Planner shows the hours behind the days, like the Timesheet does */
+function hourlyShown(){ return shown().some(function(a){ return a.rateType==='hour'; }); }
+function hrsOfDays(a,d){ return d*(a.hoursPerDay||8); }
+function usedHTML(a,u,v,show){
+  var hr=a.rateType==='hour';
+  if(!show) return '&nbsp;'+(hr?'<br>&nbsp;':'');
+  return f1(u)+' used'+(u>v+0.004?' ▲':'')+(hr?'<br>'+r1(round2(hrsOfDays(a,u)))+' h':'');
+}
+function totHTML(days,hours){ return r1(round2(days))+(hourlyShown()?'<small>≈ '+r1(round2(hours))+' h</small>':''); }
 function renderPlannerMonths(){
   var months=[], i; for(i=0;i<12;i++) months.push(shiftMonth(plMonthStart,i));
-  var cur=ymOf(today), caps=months.map(function(m){ return (workdaysIn(m)-offInMonth(m))*CAP()/5; }), tots=months.map(function(){ return 0; }), usedTots=months.map(function(){ return 0; });
+  var cur=ymOf(today), caps=months.map(function(m){ return (workdaysIn(m)-offInMonth(m))*CAP()/5; }), tots=months.map(function(){ return 0; }), usedTots=months.map(function(){ return 0; }), totsH=months.map(function(){ return 0; }), usedH=months.map(function(){ return 0; });
   var h='<div class="bar"><h2>Planner</h2></div>'+
     '<div class="toolbar">'+seg([['p-mode-week','Week'],['p-mode-month','Month']],'p-mode-month')+
     navGroup('p-prev','p-next','<span class="lbl">'+shortMonth(months[0])+' – '+shortMonth(months[11])+'</span>','Back 3 months','Forward 3 months')+
     '<button class="btn" data-act="p-today">Today</button></div>'+
-    '<p class="hint">Planned days per month, worked out from the weekly plan. Capacity is your working days per week ('+r1(CAP())+') across the weekdays in the month. The small number under each month is the days already logged in the Timesheet (▲ means more than planned). To change the plan, use “Open weeks” under a month, or select any month.</p>'+legendHTML()+
+    '<p class="hint">Planned days per month, worked out from the weekly plan. Capacity is your working days per week ('+r1(CAP())+') across the weekdays in the month. The small number under each month is the days already logged in the Timesheet, with the hours below it for hourly clients (▲ means more than planned). To change the plan, use “Open weeks” under a month, or select any month.</p>'+legendHTML()+
     '<div class="scroll"><table class="grid"><thead><tr><th class="sticky">Month</th>'+
     months.map(function(ym){ return '<th class="'+(ym===cur?'now':'')+'"><button class="hlink under" data-pmonth="'+ym+'" title="Open the weeks of '+monthLabel(ym)+'">'+shortMonth(ym)+'</button>'+offTag(offInMonth(ym))+'</th>'; }).join('')+'</tr></thead><tbody>';
   var pc=plannerClients(months[0]+'-01', iso(monthEndDate(months[11])));
   pc.rows.forEach(function(a){
     h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small>'+subLabel(a)+'</small></th>'+
       months.map(function(ym,mi){
-        var v=round2(monthPlanned(a,ym)); tots[mi]+=v;
-        var u=round2(usedBetween(a, ym+'-01', iso(monthEndDate(ym)))); usedTots[mi]+=u;
+        var v=round2(monthPlanned(a,ym)); tots[mi]+=v; totsH[mi]+=hrsOfDays(a,v);
+        var u=round2(usedBetween(a, ym+'-01', iso(monthEndDate(ym)))); usedTots[mi]+=u; usedH[mi]+=hrsOfDays(a,u);
         var lv=v ? Math.min(5,Math.max(1,Math.ceil(v/caps[mi]*5))) : 0, showU=ym<=cur && (u>0.004 || v>0.004);
-        return '<td class="'+(ym===cur?'now':'')+'"><button class="pm l'+lv+'" data-pmonth="'+ym+'" aria-label="'+esc(a.name)+', '+monthLabel(ym)+', '+r1(v)+' planned days'+(showU?', '+f1(u)+' used':'')+'. Open weeks">'+(v?r1(v):'–')+'<small class="used'+(showU && u>v+0.004?' over':'')+'">'+(showU ? f1(u)+' used'+(u>v+0.004?' ▲':'') : '&nbsp;')+'</small></button></td>';
+        return '<td class="'+(ym===cur?'now':'')+'"><button class="pm l'+lv+'" data-pmonth="'+ym+'" aria-label="'+esc(a.name)+', '+monthLabel(ym)+', '+r1(v)+' planned days'+(showU?', '+f1(u)+' used':'')+'. Open weeks">'+(v?r1(v):'–')+'<small class="used'+(showU && u>v+0.004?' over':'')+'">'+usedHTML(a,u,v,showU)+'</small></button></td>';
       }).join('')+'</tr>';
   });
-  h+='<tr class="sum"><th class="sticky">Planned days</th>'+tots.map(function(t,mi){ return '<td class="num'+(t>caps[mi]+0.004?' over':'')+'">'+r1(round2(t))+'</td>'; }).join('')+'</tr>'+
-     '<tr class="sum"><th class="sticky">Used days (Timesheet)</th>'+usedTots.map(function(t,mi){ return months[mi]>cur ? '<td></td>' : '<td class="num">'+f1(t)+'</td>'; }).join('')+'</tr>'+
+  h+='<tr class="sum"><th class="sticky">Planned days</th>'+tots.map(function(t,mi){ return '<td class="num'+(t>caps[mi]+0.004?' over':'')+'">'+totHTML(t,totsH[mi])+'</td>'; }).join('')+'</tr>'+
+     '<tr class="sum"><th class="sticky">Used days (Timesheet)</th>'+usedTots.map(function(t,mi){ return months[mi]>cur ? '<td></td>' : '<td class="num">'+f1(t)+(hourlyShown()?'<small>≈ '+r1(round2(usedH[mi]))+' h</small>':'')+'</td>'; }).join('')+'</tr>'+
      (focusOn()?'':'<tr class="sum"><th class="sticky">Capacity</th>'+caps.map(function(c){ return '<td class="num">'+r1(round2(c))+'</td>'; }).join('')+'</tr>')+
      (focusOn()?'':'<tr class="sum"><th class="sticky">Free days</th>'+tots.map(function(t,mi){ return '<td class="num'+(t>caps[mi]+0.004?' over':'')+'">'+r1(round2(Math.max(0,caps[mi]-t)))+'</td>'; }).join('')+'</tr>')+
      '<tr class="sum"><th class="sticky">Edit weeks</th>'+months.map(function(ym){ return '<td><button class="btn small" data-pmonth="'+ym+'">Open weeks</button></td>'; }).join('')+'</tr>'+
@@ -1079,7 +1156,7 @@ function renderPlanner(){
     '<div class="toolbar">'+seg([['p-mode-week','Week'],['p-mode-month','Month']],'p-mode-week')+
     navGroup('p-prev','p-next','<span class="lbl">'+fmtDay(parse(weeks[0]))+' – '+fmtDayY(pLast)+'</span>','Back 4 weeks','Forward 4 weeks')+
     '<button class="btn" data-act="p-today">Today</button></div>'+
-    '<p class="hint">The days you plan to work each week, one row per client. Capacity is '+r1(CAP())+' days a week'+(focusOn()?'':' (change it in Settings)')+'. Weeks you leave alone follow the client’s default; change any cell to override it, or clear it to go back to the default. The small number under each week is the days already logged in the Timesheet (▲ means more than planned).</p>'+legendHTML()+
+    '<p class="hint">The days you plan to work each week, one row per client. Capacity is '+r1(CAP())+' days a week'+(focusOn()?'':' (change it in Settings)')+'. Weeks you leave alone follow the client’s default; change any cell to override it, or clear it to go back to the default. The small number under each week is the days already logged in the Timesheet, with the hours below it for hourly clients (▲ means more than planned).</p>'+legendHTML()+
     '<div class="scroll"><table class="grid"><thead><tr><th class="sticky">Week starting</th>'+
     weeks.map(function(w){ return '<th class="'+(w===thisW?'now':'')+'">'+fmtDay(parse(w))+offTag(offInWeek(w))+'</th>'; }).join('')+'</tr></thead><tbody>';
   var pc=plannerClients(weeks[0], iso(pLast));
@@ -1089,23 +1166,23 @@ function renderPlanner(){
         var v=weekPlanned(a,w), u=usedDays(a,w), showU=w<=thisW && (u>0.004 || v>0.004);
         /* The "used" line always takes up its space, so every planned number sits at the same height */
         return '<td class="'+(w===thisW?'now':'')+'"><input class="cell l'+Math.min(5,Math.ceil(v)) +'" inputmode="decimal" placeholder="–" data-plan="'+a.id+'|'+w+'" value="'+planVal(a,w)+'" aria-label="'+esc(a.name)+', week of '+w+', planned days"'+(showU?' aria-describedby="u-'+a.id+'-'+w+'"':'')+'>'+
-          '<small class="used'+(showU && u>v+0.004?' over':'')+'" id="u-'+a.id+'-'+w+'" title="Days logged in the Timesheet this week">'+(showU ? f1(u)+' used'+(u>v+0.004?' ▲':'') : '&nbsp;')+'</small></td>';
+          '<small class="used'+(showU && u>v+0.004?' over':'')+'" id="u-'+a.id+'-'+w+'" title="Days logged in the Timesheet this week">'+usedHTML(a,u,v,showU)+'</small></td>';
       }).join('')+'</tr>';
   });
   h+='<tr class="sum"><th class="sticky">Planned days</th>'+weeks.map(function(w){ return '<td class="num" data-tot="'+w+'"></td>'; }).join('')+'</tr>'+
      '<tr class="sum"><th class="sticky">Used days (Timesheet)</th>'+weeks.map(function(w){
         if(w>thisW) return '<td></td>';
-        var ut=0; shown().forEach(function(a){ ut+=usedDays(a,w); });
-        return '<td class="num">'+f1(ut)+'</td>'; }).join('')+'</tr>'+
+        var ut=0, uth=0; shown().forEach(function(a){ var x=usedDays(a,w); ut+=x; uth+=hrsOfDays(a,x); });
+        return '<td class="num">'+f1(ut)+(hourlyShown()?'<small>≈ '+r1(round2(uth))+' h</small>':'')+'</td>'; }).join('')+'</tr>'+
      (focusOn()?'':'<tr class="sum"><th class="sticky">Free days (of '+r1(CAP())+')</th>'+weeks.map(function(w){ return '<td class="num" data-free="'+w+'"></td>'; }).join('')+'</tr>')+
      '</tbody></table></div>'+plannerNote(pc);
   return h;
 }
 function refreshPlannerTotals(){
   document.querySelectorAll('[data-tot]').forEach(function(td){
-    var w=td.getAttribute('data-tot'), t=0;
-    shown().forEach(function(a){ t+=weekPlanned(a,w); });
-    td.textContent = String(round2(t));
+    var w=td.getAttribute('data-tot'), t=0, th=0;
+    shown().forEach(function(a){ var x=weekPlanned(a,w); t+=x; th+=hrsOfDays(a,x); });
+    td.innerHTML = totHTML(t,th);
     td.className = 'num'+(!focusOn() && t>weekCap(w)+0.004?' over':'');
     var fr=$('[data-free="'+w+'"]');
     if(fr){ fr.textContent = String(round2(Math.max(0,weekCap(w)-t))); fr.className='num'+(t>weekCap(w)+0.004?' over':''); }
@@ -1209,7 +1286,7 @@ function renderTimesheet(){
   h+='<div class="scroll"><table class="grid'+(isM?' mgrid':'')+'"><thead><tr><th class="sticky">Client</th>'+
     vd.map(function(d){ var we=(d.getDay()===0||d.getDay()===6), wk=(isM && d.getDay()===1 && d.getDate()>1)?' wk':''; return '<th class="'+(iso(d)===todayISO?'now':(we?'we':''))+wk+(isOff(iso(d))?' off':'')+'">'+(isM?d.toLocaleDateString(LOC(),{weekday:'narrow'}):fmtDow(d))+'<br>'+d.getDate()+(isOff(iso(d))?'<br><span class="offtag">off</span>':'')+'</th>'; }).join('')+'<th>Total</th></tr></thead><tbody>';
   rows.forEach(function(a){
-    h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small>'+subLabel(a)+'<span class="rr"> · <button class="hlink under" data-fill="'+a.id+'">Fill from plan</button></span></small></th>'+
+    h+='<tr><th class="sticky rowh"><span class="dot" style="background:'+a.color+'"></span><span>'+esc(a.name)+'</span><small>'+roleLabel(a)+'<span class="rr">'+(a.role?' · ':'')+'<button class="hlink under" data-fill="'+a.id+'">Fill from plan</button></span></small></th>'+
       vd.map(function(d){
         var dI=iso(d), we=(d.getDay()===0||d.getDay()===6), q=state.entries[a.id+'|'+dI]||0, hasNote=!!state.notes[a.id+'|'+dI];
         var wk=(isM && d.getDay()===1 && d.getDate()>1)?' wk':'';
@@ -1234,7 +1311,7 @@ function refreshTimesheetTotals(){
   shown().forEach(function(a){
     var el=$('#rt-'+a.id); if(!el) return;
     var q=0; days.forEach(function(d){ q+=state.entries[a.id+'|'+iso(d)]||0; });
-    el.innerHTML = q ? (round2(q)+' '+unit(a)+'<small>'+[inDays(a,q),money(q*a.rate,a.currency)].filter(Boolean).join(' · ')+'</small>') : '';
+    el.innerHTML = q ? (round2(q)+' '+unit(a)+(inDays(a,q)?'<small>'+inDays(a,q)+'</small>':'')) : '';
     addTo(sums,a.currency,q*a.rate);
   });
   var totalDays=0;
@@ -1246,7 +1323,7 @@ function refreshTimesheetTotals(){
   var ft=$('#ft');
   if(ft){
     var ks=Object.keys(sums).filter(function(k){ return sums[k]>0; });
-    ft.innerHTML = totalDays>0.004 ? '<strong>'+r1(round2(totalDays))+' d</strong>'+(ks.length?'<small>'+ks.map(function(k){ return money(sums[k],k); }).join(' · ')+'</small>':'') : '—';
+    ft.innerHTML = totalDays>0.004 ? '<strong>'+r1(round2(totalDays))+' d</strong>' : '—';
   }
 }
 
@@ -1407,6 +1484,7 @@ function renderIncome(){
     }).join('');
     h+=sect('sec-up','Upcoming',null,'<div class="scroll"><table class="inc"><thead><tr><th class="l">Month</th><th class="l">Client</th><th>Planned work</th><th>Forecast</th></tr></thead><tbody>'+upRows+'</tbody><tfoot><tr class="rtot"><td class="l">Total</td><td></td><td class="num">'+r1(round2(upDays))+' d</td><td class="num">'+curText(upTot)+'</td></tr></tfoot></table></div>','muted');
   } else h+='<span id="sec-up"></span>';
+  h+=incPeriodHTML();
   h+='<span id="sec-paid"></span>';
   if(secs.paid.length) h+='<details class="past" id="past-d"'+(pastOpen?' open':'')+'><summary class="ph">Paid ('+secs.paid.length+')</summary>'+incTable(secs.paid,'paid')+'</details>';
   h+='<details class="foot howcalc"><summary>How this is calculated</summary><p>Assumptions: you invoice at month end unless you enter the date you sent the invoice, and the due date is that date plus the client’s payment terms. An invoice you sent that is past its due date and unpaid counts as overdue, even if the month is still running. Forecast is the work you logged before today plus the days you plan from today on (today counts as planned until you log it). With a total pot of contract days, the forecast stops at the days left in the pot, while the Planner keeps showing your plan. Totals are per currency, with no conversion.</p></details>';
@@ -1684,7 +1762,7 @@ function renderAssignments(){
     '<div class="grp" role="group" aria-labelledby="g4"><h4 class="gt" id="g4" style="margin:0">Days</h4>'+
       '<label>Days I plan to work per week<input id="f-pw" inputmode="decimal" value="'+esc(v.perWeek)+'"><span class="help">Your plan. It feeds the Planner and the income forecast, and you can change it week by week.</span></label>'+
       '<label>Contract allowance<select id="f-amode"><option value="none"'+(am==='none'?' selected':'')+'>Don’t track contract days</option><option value="week"'+(am==='week'?' selected':'')+'>Days per week (unused days carry over)</option><option value="month"'+(am==='month'?' selected':'')+'>Days per month (unused days carry over)</option><option value="total"'+(am==='total'?' selected':'')+'>Total days for the whole contract</option></select><span class="help">What the client contracted. It feeds “Contract days left” in the Timesheet.</span></label>'+
-      '<label id="adays-wrap"'+(am==='none'?' hidden':'')+'>Contract days<input id="f-adays" inputmode="decimal" value="'+esc(v.allowDays||'')+'"><span class="help" id="adays-help">'+adaysHelp(am)+'</span><span class="ferr" id="e-adays" role="alert"></span></label></div>'+
+      '<label id="adays-wrap"'+(am==='none'?' hidden':'')+'>Contract days<input id="f-adays" inputmode="decimal" value="'+esc(v.allowDays||'')+'"><span class="help" id="adays-help">'+adaysHelp(am)+'</span><span class="help" id="adays-hours">'+adaysHoursText(v.rateType,v.allowDays,v.hoursPerDay)+'</span><span class="ferr" id="e-adays" role="alert"></span></label></div>'+
     '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">'+(a?'Save changes':'Add client')+'</button>'+((a||state.assignments.length)?'<button class="btn" type="button" data-act="cancel-edit">Cancel</button>':'')+(a?'<button class="btn danger" type="button" data-del="'+a.id+'" style="margin-left:auto">Delete client</button>':'')+'</div></form>';
   }
   /* Active and upcoming clients first; ended ones are grouped, dimmed and collapsed */
@@ -1728,7 +1806,8 @@ function rateCalcHTML(){
     '<div class="help" style="margin-top:4px">'+money(rc.base,cur)+' base'+(adj?' + '+money(adj,cur)+' for the length':'')+(part?' + '+money(part,cur)+' for fewer hours':'')+'</div>';
 }
 document.addEventListener('input', function(e){
-  var id=e.target && e.target.id; if(id!=='rc-tier' && id!=='rc-hrs') return;
+  var id=e.target && e.target.id;
+  if(id==='f-adays' || id==='f-hpd'){ updateAdaysHours(); return; } if(id!=='rc-tier' && id!=='rc-hrs') return;
   if(id==='rc-tier') rcSel.tier=+e.target.value||0; else rcSel.hrs=e.target.value;
   var o=$('#rc-out'); if(o) o.innerHTML=rateCalcHTML();
 });
@@ -2030,6 +2109,10 @@ document.addEventListener('click', function(e){
     if(incEdit){ var ief=document.querySelector('[data-invno="'+incEdit+'"]'); if(ief) ief.focus(); }
   }
   else if(act==='inc-edit-close'){ incEdit=null; render(); }
+  else if(act==='inc-p-prev'){ incShift(-1); render(); }
+  else if(act==='inc-p-next'){ incShift(1); render(); }
+  else if(act==='inc-p-now'){ incAnc=new Date(today); render(); }
+  else if(act && act.indexOf('inc-p-')===0){ incPer=act.slice(6); render(); }
   else if(act && act.indexOf('inc-h-')===0){ incH=parseInt(act.slice(6),10)||3; LS.set('solo-planner-horizon',String(incH)); render(); }
   else if(act==='inc-go'){
     var igo=document.getElementById(t.getAttribute('data-to'));
@@ -2113,7 +2196,7 @@ document.addEventListener('change', function(e){
     if(blank||v===defaultWeek(a,p[1])) delete state.plan[k]; else state.plan[k]=v;
     t.value=planVal(a,p[1]); t.className='cell l'+Math.min(5,Math.ceil(v));
     var usm=$('#u-'+a.id+'-'+p[1]);
-    if(usm){ var uu=usedDays(a,p[1]), sh=p[1]<=iso(monday(today)) && (uu>0.004 || v>0.004); usm.className='used'+(sh && uu>v+0.004?' over':''); usm.innerHTML = sh ? f1(uu)+' used'+(uu>v+0.004?' ▲':'') : '&nbsp;'; }
+    if(usm){ var uu=usedDays(a,p[1]), sh=p[1]<=iso(monday(today)) && (uu>0.004 || v>0.004); usm.className='used'+(sh && uu>v+0.004?' over':''); usm.innerHTML = usedHTML(a,uu,v,sh); }
     refreshPlannerTotals(); changed();
   } else if(t.hasAttribute('data-entry')){
     var k2=t.getAttribute('data-entry'), a2=byId(k2.split('|')[0]); if(!a2) return;
@@ -2177,7 +2260,7 @@ document.addEventListener('change', function(e){
     var aw=$('#adays-wrap'); if(aw) aw.hidden=(t.value==='none'); var ah=$('#adays-help'); if(ah) ah.textContent=adaysHelp(t.value);
     var ad=$('#f-adays'), pw=$('#f-pw'); if(ad && pw && t.value==='week' && !ad.value.trim()) ad.value=pw.value;
   } else if(t.id==='f-type'){
-    var hw=$('#hpd-wrap'); if(hw) hw.hidden = (t.value!=='hour');
+    var hw=$('#hpd-wrap'); if(hw) hw.hidden = (t.value!=='hour'); updateAdaysHours();
   }
 });
 
